@@ -586,7 +586,7 @@ void ModelStatesPanel::OnMatrixNameChoiceSelect(wxCommandEvent& event)
 
 void ModelStatesPanel::OnButtonMatrixAddClicked(wxCommandEvent& event)
 {
-    wxTextEntryDialog dlg(this, "New State Model", "Enter name for new state model definition");
+    wxTextEntryDialog dlg(this, _("New State Model"), _("Enter name for new state model definition"));
     if (dlg.ShowModal() == wxID_OK) {
         std::string n = Model::SafeModelName(dlg.GetValue().ToStdString(), true);
         if (!n.empty() && NameChoice->FindString(n) == wxNOT_FOUND) {
@@ -620,7 +620,7 @@ void ModelStatesPanel::OnButtonMatrixAddClicked(wxCommandEvent& event)
 void ModelStatesPanel::OnButtonMatrixDeleteClick(wxCommandEvent& event)
 {
     std::string name = NameChoice->GetString(NameChoice->GetSelection()).ToStdString();
-    int i = wxMessageBox("Delete state model definition?", "Are you sure you want to delete " + name + "?",
+    int i = wxMessageBox(_("Delete state model definition?"), "Are you sure you want to delete " + name + "?",
                          wxICON_WARNING | wxOK | wxCANCEL, this);
     if (i == wxOK) {
         stateData[name].clear();
@@ -1014,23 +1014,23 @@ void ModelStatesPanel::OnNodeRangeGridCellRightClick(wxGridEvent& event)
 
     wxMenu mnu;
 
-    mnu.Append(STATE_DIALOG_IMPORT_SUB, "Import SubModel");
-    mnu.Append(STATE_DIALOG_COPY_STATES, "Import State Definition");
-    mnu.Append(ID_MNU_SORT, "Sort by State");
+    mnu.Append(STATE_DIALOG_IMPORT_SUB, _("Import SubModel"));
+    mnu.Append(STATE_DIALOG_COPY_STATES, _("Import State Definition"));
+    mnu.Append(ID_MNU_SORT, _("Sort by State"));
     mnu.AppendSeparator();
-    mnu.Append(ID_MNU_ADD_STATE_BEFORE, "Insert Line Before");
-    mnu.Append(ID_MNU_ADD_STATE_AFTER, "Insert Line After");
-    mnu.Append(ID_MNU_MOVE_STATE_UP, "Move Selected Up");
-    mnu.Append(ID_MNU_MOVE_STATE_DOWN, "Move Selected Down");
+    mnu.Append(ID_MNU_ADD_STATE_BEFORE, _("Insert Line Before"));
+    mnu.Append(ID_MNU_ADD_STATE_AFTER, _("Insert Line After"));
+    mnu.Append(ID_MNU_MOVE_STATE_UP, _("Move Selected Up"));
+    mnu.Append(ID_MNU_MOVE_STATE_DOWN, _("Move Selected Down"));
     mnu.AppendSeparator();
-    mnu.Append(ID_MNU_DELETE_STATE, "Delete Selected");
-    mnu.Append(STATE_DIALOG_CLEAR_SELECTED_ROWS, "Clear Selected");
-    mnu.Append(STATE_DIALOG_CLEAR_STATES, "Clear All Rows");
+    mnu.Append(ID_MNU_DELETE_STATE, _("Delete Selected"));
+    mnu.Append(STATE_DIALOG_CLEAR_SELECTED_ROWS, _("Clear Selected"));
+    mnu.Append(STATE_DIALOG_CLEAR_STATES, _("Clear All Rows"));
 
     if (CustomColorNodeRanges->IsChecked() &&
         NodeRangeGrid->GetSelectedRows().GetCount() >= 2) {
         mnu.AppendSeparator();
-        mnu.Append(STATE_DIALOG_BULK_COLOR_CHANGE, "Bulk Color Change...");
+        mnu.Append(STATE_DIALOG_BULK_COLOR_CHANGE, _("Bulk Color Change..."));
     }
 
     mnu.Bind(wxEVT_COMMAND_MENU_SELECTED, [gridevent = event, this](wxCommandEvent& rightClkEvent) mutable {
@@ -1090,18 +1090,18 @@ void ModelStatesPanel::OnButton_ImportClick(wxCommandEvent& event)
 {
     wxMenu mnu;
     if (DeleteButton->IsEnabled()) {
-        mnu.Append(STATE_DIALOG_COPY, "Copy");
-        mnu.Append(STATE_DIALOG_RENAME, "Rename");
+        mnu.Append(STATE_DIALOG_COPY, _("Copy"));
+        mnu.Append(STATE_DIALOG_RENAME, _("Rename"));
         mnu.AppendSeparator();
     }
-    mnu.Append(STATE_DIALOG_IMPORT_MODEL, "Import From Model");
-    mnu.Append(STATE_DIALOG_IMPORT_FILE, "Import From File");
-    mnu.Append(STATE_DIALOG_IMPORT_ALL_SUB, "Import From SubModels");
-    mnu.Append(STATE_DIALOG_IMPORT_DOWNLOAD, "Import From Downloads");
-    mnu.Append(STATE_DIALOG_EXPORT_TOOTHERS, "Export State(s) To Other Model(s)");
+    mnu.Append(STATE_DIALOG_IMPORT_MODEL, _("Import From Model"));
+    mnu.Append(STATE_DIALOG_IMPORT_FILE, _("Import From File"));
+    mnu.Append(STATE_DIALOG_IMPORT_ALL_SUB, _("Import From SubModels"));
+    mnu.Append(STATE_DIALOG_IMPORT_DOWNLOAD, _("Import From Downloads"));
+    mnu.Append(STATE_DIALOG_EXPORT_TOOTHERS, _("Export State(s) To Other Model(s)"));
     mnu.AppendSeparator();
-    mnu.Append(STATE_DIALOG_SHIFT, "Shift Nodes");
-    mnu.Append(STATE_DIALOG_REVERSE, "Reverse Nodes");
+    mnu.Append(STATE_DIALOG_SHIFT, _("Shift Nodes"));
+    mnu.Append(STATE_DIALOG_REVERSE, _("Reverse Nodes"));
 
     mnu.Bind(wxEVT_MENU, &ModelStatesPanel::OnAddBtnPopup, this);
     PopupMenu(&mnu);
@@ -1320,7 +1320,7 @@ void ModelStatesPanel::ImportSubmodel(wxGridEvent& event)
     }
 
     if (choices.GetCount() == 0) {
-        wxMessageBox("No SubModels Found.");
+        wxMessageBox(_("No SubModels Found."));
         return;
     }
 
@@ -1516,10 +1516,10 @@ void ModelStatesPanel::ImportStatesFromSubModels()
     }
 
     if (subNames.empty()) {
-        wxMessageBox("No SubModels Found.");
+        wxMessageBox(_("No SubModels Found."));
         return;
     }
-    wxTextEntryDialog dlg(this, "New State Model", "Enter name for new state model definition");
+    wxTextEntryDialog dlg(this, _("New State Model"), _("Enter name for new state model definition"));
     if (dlg.ShowModal() == wxID_OK) {
         std::string name = Model::SafeModelName(dlg.GetValue().ToStdString(), true);
         if (!name.empty() && NameChoice->FindString(name) == wxNOT_FOUND) {
@@ -1973,7 +1973,7 @@ void ModelStatesPanel::CopyStateData()
     if (index == -1)
         return;
     auto const& currentName = NameChoice->GetString(index);
-    wxTextEntryDialog dlg(this, "Copy State", "Enter name for copied state definition", currentName);
+    wxTextEntryDialog dlg(this, _("Copy State"), _("Enter name for copied state definition"), currentName);
     if (dlg.ShowModal() == wxID_OK) {
         std::string n = Model::SafeModelName(dlg.GetValue().ToStdString(), true);
         if (!n.empty() && NameChoice->FindString(n) == wxNOT_FOUND) {
@@ -1996,7 +1996,7 @@ void ModelStatesPanel::RenameState()
     if (index == -1)
         return;
     auto const& currentName = NameChoice->GetString(index);
-    wxTextEntryDialog dlg(this, "Rename State", "Enter new name for state definition", currentName);
+    wxTextEntryDialog dlg(this, _("Rename State"), _("Enter new name for state definition"), currentName);
     if (dlg.ShowModal() == wxID_OK) {
         std::string n = Model::SafeModelName(dlg.GetValue().ToStdString(), true);
         if (!n.empty() && NameChoice->FindString(n) == wxNOT_FOUND) {
@@ -2029,7 +2029,7 @@ void ModelStatesPanel::ShiftStateNodes()
     long min = 0;
     long max = model->GetNodeCount();
 
-    wxNumberEntryDialog dlg(this, "Enter Increase/Decrease Value", "", "Increment/Decrement Value", 0, -(max - 1), max - 1);
+    wxNumberEntryDialog dlg(this, _("Enter Increase/Decrease Value"), "", "Increment/Decrement Value", 0, -(max - 1), max - 1);
     if (dlg.ShowModal() == wxID_OK) {
         auto scaleFactor = dlg.GetValue();
         if (scaleFactor != 0) {
@@ -2725,7 +2725,7 @@ void ModelStatesPanel::SortState(wxGridEvent& event)
 
 wxString ModelStatesPanel::GetDownloadStates()
 {
-    wxProgressDialog* prog = new wxProgressDialog("Model download", "Downloading models ...", 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
+    wxProgressDialog* prog = new wxProgressDialog(_("Model download"), _("Downloading models ..."), 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
     prog->Show();
     prog->CenterOnParent();
     xLightsFrame* xlights = xLightsApp::GetFrame();
@@ -2746,7 +2746,7 @@ wxString ModelStatesPanel::GetDownloadStates()
 
 void ModelStatesPanel::ExportStatesToOtherModels()
 {
-    if (wxMessageBox("Are you sure you want to Export this model's States to other models?\nThis will override all the other model's existing states and there is no way to undo it.", "Are you sure?", wxYES_NO | wxCENTER, this) == wxNO) {
+    if (wxMessageBox(_("Are you sure you want to Export this model's States to other models?\nThis will override all the other model's existing states and there is no way to undo it."), _("Are you sure?"), wxYES_NO | wxCENTER, this) == wxNO) {
         return;
     }
 

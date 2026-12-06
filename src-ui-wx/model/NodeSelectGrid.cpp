@@ -960,13 +960,13 @@ void NodeSelectGrid::OnGridNodesCellRightClick(wxGridEvent& event)
     wxMenu mnu;
     if (!CheckBox_OrderedSelection->IsChecked()) {
         // Copy / Paste / Delete
-        mnu.Append(NODESELECT_CUT, "Cut");
-        mnu.Append(NODESELECT_COPY, "Copy");
-        mnu.Append(NODESELECT_PASTE, "Paste");
+        mnu.Append(NODESELECT_CUT, _("Cut"));
+        mnu.Append(NODESELECT_COPY, _("Copy"));
+        mnu.Append(NODESELECT_PASTE, _("Paste"));
         mnu.AppendSeparator();
     }
 
-    mnu.Append(NODESELECT_FIND, "Find Node");
+    mnu.Append(NODESELECT_FIND, _("Find Node"));
 
     mnu.Connect(wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&NodeSelectGrid::OnGridPopup, nullptr, this);
     PopupMenu(&mnu);
@@ -1017,11 +1017,11 @@ void NodeSelectGrid::Find()
     GetMinMaxNode(minNode, maxNode);
 
     if (minNode == 0) {
-        wxMessageBox("No nodes present.");
+        wxMessageBox(_("No nodes present."));
         return;
     }
 
-    wxNumberEntryDialog dlg(this, "Node to find.", "Node to find", "Node", 0, minNode, maxNode);
+    wxNumberEntryDialog dlg(this, _("Node to find."), "Node to find", "Node", 0, minNode, maxNode);
     if (dlg.ShowModal() == wxID_OK) {
         auto find = dlg.GetValue();
 

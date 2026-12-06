@@ -314,7 +314,7 @@ void EffectsGrid::mouseLeftDClick(wxMouseEvent& event) {
             (!mTimingPlayOnDClick && !event.ShiftDown())) {
             if (selectedEffect->GetParentEffectLayer()->GetParentElement()->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
                 if (selectedEffect->GetParentEffectLayer()->IsFixedTimingLayer()) {
-                    if (wxMessageBox("Cannot Add Labels to a Fixed Timing Track.\nWould You Like to convert it to a Variable Timing Track First?", "Convert Fixed Timing Track First", wxYES_NO) == wxYES) {
+                    if (wxMessageBox(_("Cannot Add Labels to a Fixed Timing Track.\nWould You Like to convert it to a Variable Timing Track First?"), _("Convert Fixed Timing Track First"), wxYES_NO) == wxYES) {
                         TimingElement* te = dynamic_cast<TimingElement*>(selectedEffect->GetParentEffectLayer()->GetParentElement());
                         ElementEdits::SetTimingFixed(*mSequenceElements, te, 0, false);
                     } else {
@@ -326,7 +326,7 @@ void EffectsGrid::mouseLeftDClick(wxMouseEvent& event) {
                 }
                 wxString label = selectedEffect->GetEffectName();
 
-                wxTextEntryDialog dlg(this, "Edit Label", "Enter new label:", label);
+                wxTextEntryDialog dlg(this, _("Edit Label"), _("Enter new label:"), label);
                 OptimiseDialogPosition(&dlg);
                 if (dlg.ShowModal()) {
                     wxString newLabel = dlg.GetValue();
@@ -479,10 +479,10 @@ void EffectsGrid::rightClick(wxMouseEvent& event) {
 
         wxMenu mnuLayer;
         // Copy / Paste / Delete
-        wxMenuItem* menu_cut = mnuLayer.Append(ID_GRID_MNU_CUT, "Cut");
-        wxMenuItem* menu_copy = mnuLayer.Append(ID_GRID_MNU_COPY, "Copy");
-        wxMenuItem* menu_paste = mnuLayer.Append(ID_GRID_MNU_PASTE, "Paste");
-        wxMenuItem* menu_delete = mnuLayer.Append(ID_GRID_MNU_DELETE, "Delete");
+        wxMenuItem* menu_cut = mnuLayer.Append(ID_GRID_MNU_CUT, _("Cut"));
+        wxMenuItem* menu_copy = mnuLayer.Append(ID_GRID_MNU_COPY, _("Copy"));
+        wxMenuItem* menu_paste = mnuLayer.Append(ID_GRID_MNU_PASTE, _("Paste"));
+        wxMenuItem* menu_delete = mnuLayer.Append(ID_GRID_MNU_DELETE, _("Delete"));
         if ((mSelectedEffect == nullptr && !AtLeastOneEffectSelected()) &&
             !(IsACActive() && mCellRangeSelected)) {
             menu_cut->Enable(false);
@@ -494,22 +494,22 @@ void EffectsGrid::rightClick(wxMouseEvent& event) {
         }
 
         mRightClickStartTimeMS = mTimeline->GetRawTimeMSfromPosition(event.GetX());
-        wxMenuItem* menu_split = mnuLayer.Append(ID_GRID_MNU_SPLIT_EFFECT, "Split");
+        wxMenuItem* menu_split = mnuLayer.Append(ID_GRID_MNU_SPLIT_EFFECT, _("Split"));
         if (mSelectedEffect == nullptr || (mSelectedEffect->GetEndTimeMS() - mSelectedEffect->GetStartTimeMS() <= mSequenceElements->GetFrameMS())) {
             menu_split->Enable(false);
         }
 
-        wxMenuItem* menu_createTiming = mnuLayer.Append(ID_GRID_MNU_CREATE_TIMING_FROM_EFFECT, "Create Timing");
+        wxMenuItem* menu_createTiming = mnuLayer.Append(ID_GRID_MNU_CREATE_TIMING_FROM_EFFECT, _("Create Timing"));
         if ((mSelectedEffect == nullptr && !MultipleEffectsSelected()) || GetActiveTimingElement() == nullptr) {
             menu_createTiming->Enable(false);
         }
 
-        wxMenuItem* menu_duplicate = mnuLayer.Append(ID_GRID_MNU_DUPLICATE_EFFECT, "Duplicate");
+        wxMenuItem* menu_duplicate = mnuLayer.Append(ID_GRID_MNU_DUPLICATE_EFFECT, _("Duplicate"));
         if (mSelectedEffect == nullptr) {
             menu_duplicate->Enable(false);
         }
 
-        wxMenuItem* menu_fillRegion = mnuLayer.Append(ID_GRID_MNU_FILL_REGION, "Fill Region from Timing Marks");
+        wxMenuItem* menu_fillRegion = mnuLayer.Append(ID_GRID_MNU_FILL_REGION, _("Fill Region from Timing Marks"));
         {
             bool canFillRegion = mSelectedEffect != nullptr
                 && GetActiveTimingElement() != nullptr
@@ -536,17 +536,17 @@ void EffectsGrid::rightClick(wxMouseEvent& event) {
         // Alignment
         mnuLayer.AppendSeparator();
         wxMenu* mnuAlignment = new wxMenu();
-        wxMenuItem* menu_align_start_times = mnuAlignment->Append(ID_GRID_MNU_ALIGN_START_TIMES, "Align Start Times");
-        wxMenuItem* menu_align_end_times = mnuAlignment->Append(ID_GRID_MNU_ALIGN_END_TIMES, "Align End Times");
-        wxMenuItem* menu_align_both_times = mnuAlignment->Append(ID_GRID_MNU_ALIGN_BOTH_TIMES, "Align Both Times");
-        wxMenuItem* menu_align_centerpoints = mnuAlignment->Append(ID_GRID_MNU_ALIGN_CENTERPOINTS, "Align Centerpoints");
-        wxMenuItem* menu_align_match_duration = mnuAlignment->Append(ID_GRID_MNU_ALIGN_MATCH_DURATION, "Align Match Duration");
-        wxMenuItem* menu_align_start_times_shift = mnuAlignment->Append(ID_GRID_MNU_ALIGN_START_TIMES_SHIFT, "Shift Align Start Times");
-        wxMenuItem* menu_align_end_times_shift = mnuAlignment->Append(ID_GRID_MNU_ALIGN_END_TIMES_SHIFT, "Shift Align End Times");
-        wxMenuItem* menu_align_to_timing_mark = mnuAlignment->Append(ID_GRID_MNU_ALIGN_TO_TIMING_MARK, "Align To Closest Timing Mark");
-        wxMenuItem* menu_close_gap = mnuAlignment->Append(ID_GRID_MNU_CLOSE_GAP, "Close Gap");
+        wxMenuItem* menu_align_start_times = mnuAlignment->Append(ID_GRID_MNU_ALIGN_START_TIMES, _("Align Start Times"));
+        wxMenuItem* menu_align_end_times = mnuAlignment->Append(ID_GRID_MNU_ALIGN_END_TIMES, _("Align End Times"));
+        wxMenuItem* menu_align_both_times = mnuAlignment->Append(ID_GRID_MNU_ALIGN_BOTH_TIMES, _("Align Both Times"));
+        wxMenuItem* menu_align_centerpoints = mnuAlignment->Append(ID_GRID_MNU_ALIGN_CENTERPOINTS, _("Align Centerpoints"));
+        wxMenuItem* menu_align_match_duration = mnuAlignment->Append(ID_GRID_MNU_ALIGN_MATCH_DURATION, _("Align Match Duration"));
+        wxMenuItem* menu_align_start_times_shift = mnuAlignment->Append(ID_GRID_MNU_ALIGN_START_TIMES_SHIFT, _("Shift Align Start Times"));
+        wxMenuItem* menu_align_end_times_shift = mnuAlignment->Append(ID_GRID_MNU_ALIGN_END_TIMES_SHIFT, _("Shift Align End Times"));
+        wxMenuItem* menu_align_to_timing_mark = mnuAlignment->Append(ID_GRID_MNU_ALIGN_TO_TIMING_MARK, _("Align To Closest Timing Mark"));
+        wxMenuItem* menu_close_gap = mnuAlignment->Append(ID_GRID_MNU_CLOSE_GAP, _("Close Gap"));
         mnuAlignment->Connect(wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&EffectsGrid::OnGridPopup, nullptr, this);
-        mnuLayer.AppendSubMenu(mnuAlignment, "Alignment");
+        mnuLayer.AppendSubMenu(mnuAlignment, _("Alignment"));
         if ((mSelectedEffect == nullptr) || !MultipleEffectsSelected()) {
             menu_align_start_times->Enable(false);
             menu_align_end_times->Enable(false);
@@ -564,18 +564,18 @@ void EffectsGrid::rightClick(wxMouseEvent& event) {
 
         // Miscellaneous
         mnuLayer.AppendSeparator();
-        mnuLayer.Append(ID_GRID_MNU_PRESETS, "Effect Presets");
-        wxMenuItem* menu_random = mnuLayer.Append(ID_GRID_MNU_RANDOM_EFFECTS, "Create Random Effects");
+        mnuLayer.Append(ID_GRID_MNU_PRESETS, _("Effect Presets"));
+        wxMenuItem* menu_random = mnuLayer.Append(ID_GRID_MNU_RANDOM_EFFECTS, _("Create Random Effects"));
         if (!(mCellRangeSelected || mPartialCellSelected)) {
             menu_random->Enable(false);
         }
 
-        wxMenuItem* menu_effect_reseteffect = mnuLayer.Append(ID_GRID_MNU_RESETEFFECT, "Reset Effect");
-        wxMenuItem* menu_effect_description = mnuLayer.Append(ID_GRID_MNU_DESCRIPTION, "Description");
-        wxMenuItem* menu_effect_lock = mnuLayer.Append(ID_GRID_MNU_LOCK, "Lock");
-        wxMenuItem* menu_effect_unlock = mnuLayer.Append(ID_GRID_MNU_UNLOCK, "Unlock");
-        wxMenuItem* menu_effect_renderdisable = mnuLayer.Append(ID_GRID_MNU_RENDERDISABLE, "Disable Render");
-        wxMenuItem* menu_effect_renderenable = mnuLayer.Append(ID_GRID_MNU_RENDERENABLE, "Enable Render");
+        wxMenuItem* menu_effect_reseteffect = mnuLayer.Append(ID_GRID_MNU_RESETEFFECT, _("Reset Effect"));
+        wxMenuItem* menu_effect_description = mnuLayer.Append(ID_GRID_MNU_DESCRIPTION, _("Description"));
+        wxMenuItem* menu_effect_lock = mnuLayer.Append(ID_GRID_MNU_LOCK, _("Lock"));
+        wxMenuItem* menu_effect_unlock = mnuLayer.Append(ID_GRID_MNU_UNLOCK, _("Unlock"));
+        wxMenuItem* menu_effect_renderdisable = mnuLayer.Append(ID_GRID_MNU_RENDERDISABLE, _("Disable Render"));
+        wxMenuItem* menu_effect_renderenable = mnuLayer.Append(ID_GRID_MNU_RENDERENABLE, _("Enable Render"));
         if (mSelectedEffect == nullptr && !AtLeastOneEffectSelected()) {
             menu_effect_description->Enable(false);
             menu_effect_unlock->Enable(false);
@@ -598,7 +598,7 @@ void EffectsGrid::rightClick(wxMouseEvent& event) {
         }
 
         if (ri->nodeIndex >= 0) {
-            mnuLayer.Append(ID_GRID_MNU_FINDEFFECTFORDATA, "Find Possible Source Effects");
+            mnuLayer.Append(ID_GRID_MNU_FINDEFFECTFORDATA, _("Find Possible Source Effects"));
             _findDataRI = ri;
             _findDataMS = mTimeline->GetAbsoluteTimeMSfromPosition(event.GetX());
         }
@@ -625,11 +625,11 @@ void EffectsGrid::rightClick(wxMouseEvent& event) {
             }
         }
 
-        wxMenuItem* menu_create_symbol = mnuLayer.Append(ID_GRID_MNU_CREATE_SYMBOL, "Create Symbol from Effect...");
+        wxMenuItem* menu_create_symbol = mnuLayer.Append(ID_GRID_MNU_CREATE_SYMBOL, _("Create Symbol from Effect..."));
         menu_create_symbol->Enable(hasSingleEffectForSymbol);
 
         if (anyEffectLinkedToSymbol) {
-            mnuLayer.Append(ID_GRID_MNU_UNLINK_SYMBOL, "Unlink from Symbol");
+            mnuLayer.Append(ID_GRID_MNU_UNLINK_SYMBOL, _("Unlink from Symbol"));
         }
 
         std::vector<EffectSymbol*> symbols = symbolManager.GetAllSymbols();
@@ -642,11 +642,11 @@ void EffectsGrid::rightClick(wxMouseEvent& event) {
                 symbolIndex++;
             }
             mnuLinkSymbol->Connect(wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&EffectsGrid::OnGridPopup, nullptr, this);
-            wxMenuItem* linkSubmenu = mnuLayer.AppendSubMenu(mnuLinkSymbol, "Link to Symbol");
+            wxMenuItem* linkSubmenu = mnuLayer.AppendSubMenu(mnuLinkSymbol, _("Link to Symbol"));
             linkSubmenu->Enable(hasEffectForSymbol);
         }
 
-        wxMenuItem* menu_effect_timing = mnuLayer.Append(ID_GRID_MNU_TIMING, "Timing");
+        wxMenuItem* menu_effect_timing = mnuLayer.Append(ID_GRID_MNU_TIMING, _("Timing"));
         if (mSelectedEffect == nullptr ||
             MultipleEffectsSelected() ||
             (mSelectedEffect != nullptr && mSelectedEffect->IsLocked())) {
@@ -664,46 +664,46 @@ void EffectsGrid::rightClick(wxMouseEvent& event) {
         Effect* selectedEffect = GetEffectAtRowAndTime(mSelectedRow, startTime, effectIndex, selectionType);
         if (selectedEffect != nullptr && selectedEffect->GetParentEffectLayer()->GetParentElement()->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
             if (ri->layerIndex == 0) {
-                mnuLayer.Append(ID_GRID_MNU_BREAKDOWN_PHRASE, "Breakdown Phrase");
+                mnuLayer.Append(ID_GRID_MNU_BREAKDOWN_PHRASE, _("Breakdown Phrase"));
                 if (selectedEffect->GetParentEffectLayer()->GetSelectedEffectCount() > 1) {
-                    mnuLayer.Append(ID_GRID_MNU_BREAKDOWN_PHRASES, "Breakdown Selected Phrases");
+                    mnuLayer.Append(ID_GRID_MNU_BREAKDOWN_PHRASES, _("Breakdown Selected Phrases"));
                 }
                 if (!selectedEffect->GetEffectName().empty()) {
                     mnuLayer.Append(ID_GRID_MNU_AI_IMAGE_PHRASE, "Generate AI Image for Phrase...");
                 }
             } else if (ri->layerIndex == 1) {
-                mnuLayer.Append(ID_GRID_MNU_BREAKDOWN_WORD, "Breakdown Word");
+                mnuLayer.Append(ID_GRID_MNU_BREAKDOWN_WORD, _("Breakdown Word"));
                 if (selectedEffect->GetParentEffectLayer()->GetSelectedEffectCount() > 1) {
-                    mnuLayer.Append(ID_GRID_MNU_BREAKDOWN_WORDS, "Breakdown Selected Words");
+                    mnuLayer.Append(ID_GRID_MNU_BREAKDOWN_WORDS, _("Breakdown Selected Words"));
                 }
             }
-            mnuLayer.Append(ID_GRID_MNU_HALVETIMINGS, "Divide Timings")->Enable(!selectedEffect->GetParentEffectLayer()->IsFixedTimingLayer());
+            mnuLayer.Append(ID_GRID_MNU_HALVETIMINGS, _("Divide Timings"))->Enable(!selectedEffect->GetParentEffectLayer()->IsFixedTimingLayer());
             if (ri->layerIndex == 0) {
-                mnuLayer.Append(ID_GRID_MNU_AUTOLABEL, "Auto Label Timings");
+                mnuLayer.Append(ID_GRID_MNU_AUTOLABEL, _("Auto Label Timings"));
             }
             if (ri->layerIndex == 2) {
-                mnuLayer.Append(ID_GRID_MNU_ADD_SHIMMER, "Add \"-shimmer\"");
-                mnuLayer.Append(ID_GRID_MNU_REMOVE_SHIMMER, "Remove \"-shimmer\"");
+                mnuLayer.Append(ID_GRID_MNU_ADD_SHIMMER, _("Add \"-shimmer\""));
+                mnuLayer.Append(ID_GRID_MNU_REMOVE_SHIMMER, _("Remove \"-shimmer\""));
             }
             mSelectedEffect = selectedEffect;
 
             if (mSequenceElements->GetNumberOfTimingElements() > 1) {
-                wxMenuItem* menu_duplicate_to_track = mnuLayer.Append(ID_GRID_MNU_DUPLICATE_TO_TIMING_TRACK, "Duplicate Selection to Timing Track...");
+                wxMenuItem* menu_duplicate_to_track = mnuLayer.Append(ID_GRID_MNU_DUPLICATE_TO_TIMING_TRACK, _("Duplicate Selection to Timing Track..."));
                 menu_duplicate_to_track->Enable(selectedEffect->GetParentEffectLayer()->GetSelectedEffectCount() >= 1);
             }
         }
         mnuLayer.AppendSeparator();
-        wxMenuItem* menu_effect_lock = mnuLayer.Append(ID_GRID_MNU_LOCK, "Lock");
-        wxMenuItem* menu_effect_unlock = mnuLayer.Append(ID_GRID_MNU_UNLOCK, "Unlock");
+        wxMenuItem* menu_effect_lock = mnuLayer.Append(ID_GRID_MNU_LOCK, _("Lock"));
+        wxMenuItem* menu_effect_unlock = mnuLayer.Append(ID_GRID_MNU_UNLOCK, _("Unlock"));
         if (mSelectedEffect == nullptr && !AtLeastOneEffectSelected()) {
             menu_effect_unlock->Enable(false);
             menu_effect_lock->Enable(false);
         }
         mnuLayer.AppendSeparator();
-        wxMenuItem* menu_cut = mnuLayer.Append(ID_GRID_MNU_CUT, "Cut");
-        wxMenuItem* menu_copy = mnuLayer.Append(ID_GRID_MNU_COPY, "Copy");
-        wxMenuItem* menu_paste = mnuLayer.Append(ID_GRID_MNU_PASTE, "Paste");
-        wxMenuItem* menu_delete = mnuLayer.Append(ID_GRID_MNU_DELETE, "Delete");
+        wxMenuItem* menu_cut = mnuLayer.Append(ID_GRID_MNU_CUT, _("Cut"));
+        wxMenuItem* menu_copy = mnuLayer.Append(ID_GRID_MNU_COPY, _("Copy"));
+        wxMenuItem* menu_paste = mnuLayer.Append(ID_GRID_MNU_PASTE, _("Paste"));
+        wxMenuItem* menu_delete = mnuLayer.Append(ID_GRID_MNU_DELETE, _("Delete"));
         if (mSelectedEffect == nullptr && !AtLeastOneEffectSelected()) {
             menu_cut->Enable(false);
             menu_copy->Enable(false);
@@ -713,10 +713,10 @@ void EffectsGrid::rightClick(wxMouseEvent& event) {
             menu_paste->Enable(false);
         }
         mnuLayer.AppendSeparator();
-        mnuLayer.Append(ID_GRID_MNU_FIND, "Find...");
-        wxMenuItem* menu_find_next = mnuLayer.Append(ID_GRID_MNU_FIND_NEXT, "Find Next");
-        wxMenuItem* menu_find_prior = mnuLayer.Append(ID_GRID_MNU_FIND_PREVIOUS, "Find Previous");
-        wxMenuItem* menu_replace = mnuLayer.Append(ID_GRID_MNU_REPLACE, "Replace All...");
+        mnuLayer.Append(ID_GRID_MNU_FIND, _("Find..."));
+        wxMenuItem* menu_find_next = mnuLayer.Append(ID_GRID_MNU_FIND_NEXT, _("Find Next"));
+        wxMenuItem* menu_find_prior = mnuLayer.Append(ID_GRID_MNU_FIND_PREVIOUS, _("Find Previous"));
+        wxMenuItem* menu_replace = mnuLayer.Append(ID_GRID_MNU_REPLACE, _("Replace All..."));
         if (mSearchText.empty() || mSearchRow < 0 || mSearchRow >= (int)mSequenceElements->GetVisibleRowInformationSize()) {
             menu_find_next->Enable(false);
             menu_find_prior->Enable(false);
@@ -794,9 +794,9 @@ void EffectsGrid::AddShimmer() {
                     wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
                     wxPostEvent(mParent, eventRowHeaderChanged);
                     Draw();
-                    xlights->SetStatusText(wxString::Format("Added '-shimmer' to %d phoneme(s).", modifiedCount));
+                    xlights->SetStatusText(wxString::Format(_("Added '-shimmer' to %d phoneme(s)."), modifiedCount));
                 } else {
-                    wxMessageBox("No valid phoneme selected.", "Add Shimmer", wxOK | wxICON_INFORMATION);
+                    wxMessageBox(_("No valid phoneme selected."), _("Add Shimmer"), wxOK | wxICON_INFORMATION);
                 }
                 return;
             }
@@ -837,9 +837,9 @@ void EffectsGrid::RemoveShimmer() {
                     wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
                     wxPostEvent(mParent, eventRowHeaderChanged);
                     Draw();
-                    xlights->SetStatusText(wxString::Format("Removed '-shimmer' from %d phoneme(s).", modifiedCount));
+                    xlights->SetStatusText(wxString::Format(_("Removed '-shimmer' from %d phoneme(s)."), modifiedCount));
                 } else {
-                    wxMessageBox("No phoneme with '-shimmer' selected.", "Remove Shimmer", wxOK | wxICON_INFORMATION);
+                    wxMessageBox(_("No phoneme with '-shimmer' selected."), _("Remove Shimmer"), wxOK | wxICON_INFORMATION);
                 }
                 return;
             }
@@ -848,7 +848,7 @@ void EffectsGrid::RemoveShimmer() {
 }
 
 void EffectsGrid::Find() {
-    wxTextEntryDialog dlg(const_cast<EffectsGrid*>(this), "Enter text to find:", "Find");
+    wxTextEntryDialog dlg(const_cast<EffectsGrid*>(this), _("Enter text to find:"), _("Find"));
     OptimiseDialogPosition(&dlg);
     if (dlg.ShowModal() == wxID_OK) {
         const_cast<EffectsGrid*>(this)->mSearchText = dlg.GetValue().ToStdString();
@@ -860,19 +860,19 @@ void EffectsGrid::Find() {
 
 void EffectsGrid::FindNext() {
     if (mSearchText.empty() || mSearchRow < 0 || mSearchRow >= (int)mSequenceElements->GetVisibleRowInformationSize()) {
-        wxMessageBox("No search text or invalid row selected.", "Find", wxOK | wxICON_INFORMATION);
+        wxMessageBox(_("No search text or invalid row selected."), _("Find"), wxOK | wxICON_INFORMATION);
         return;
     }
 
     Row_Information_Struct* ri = mSequenceElements->GetVisibleRowInformation(mSearchRow);
     if (ri->element->GetType() != ElementType::ELEMENT_TYPE_TIMING) {
-        wxMessageBox("Find is only supported on timing tracks.", "Find", wxOK | wxICON_INFORMATION);
+        wxMessageBox(_("Find is only supported on timing tracks."), _("Find"), wxOK | wxICON_INFORMATION);
         return;
     }
 
     EffectLayer* effectLayer = mSequenceElements->GetVisibleEffectLayer(mSearchRow);
     if (effectLayer == nullptr) {
-        wxMessageBox("No effect layer found.", "Find", wxOK | wxICON_INFORMATION);
+        wxMessageBox(_("No effect layer found."), _("Find"), wxOK | wxICON_INFORMATION);
         return;
     }
 
@@ -892,24 +892,24 @@ void EffectsGrid::FindNext() {
         }
     }
 
-    wxMessageBox("Text not found.", "Find", wxOK | wxICON_INFORMATION);
+    wxMessageBox(_("Text not found."), _("Find"), wxOK | wxICON_INFORMATION);
 }
 
 void EffectsGrid::FindPrevious() {
     if (mSearchText.empty() || mSearchRow < 0 || mSearchRow >= (int)mSequenceElements->GetVisibleRowInformationSize()) {
-        wxMessageBox("No search text or invalid row selected.", "Find", wxOK | wxICON_INFORMATION);
+        wxMessageBox(_("No search text or invalid row selected."), _("Find"), wxOK | wxICON_INFORMATION);
         return;
     }
 
     Row_Information_Struct* ri = mSequenceElements->GetVisibleRowInformation(mSearchRow);
     if (ri->element->GetType() != ElementType::ELEMENT_TYPE_TIMING) {
-        wxMessageBox("Find is only supported on timing tracks.", "Find", wxOK | wxICON_INFORMATION);
+        wxMessageBox(_("Find is only supported on timing tracks."), _("Find"), wxOK | wxICON_INFORMATION);
         return;
     }
 
     EffectLayer* effectLayer = mSequenceElements->GetVisibleEffectLayer(mSearchRow);
     if (effectLayer == nullptr) {
-        wxMessageBox("No effect layer found.", "Find", wxOK | wxICON_INFORMATION);
+        wxMessageBox(_("No effect layer found."), _("Find"), wxOK | wxICON_INFORMATION);
         return;
     }
 
@@ -929,28 +929,28 @@ void EffectsGrid::FindPrevious() {
         }
     }
 
-    wxMessageBox("Text not found.", "Find", wxOK | wxICON_INFORMATION);
+    wxMessageBox(_("Text not found."), _("Find"), wxOK | wxICON_INFORMATION);
 }
 
 void EffectsGrid::Replace() {
     if (mSearchText.empty() || mSearchRow < 0 || mSearchRow >= (int)mSequenceElements->GetVisibleRowInformationSize()) {
-        wxMessageBox("No search text or invalid row selected. Please use 'Find' first.", "Replace All", wxOK | wxICON_INFORMATION);
+        wxMessageBox(_("No search text or invalid row selected. Please use 'Find' first."), _("Replace All"), wxOK | wxICON_INFORMATION);
         return;
     }
 
     Row_Information_Struct* ri = mSequenceElements->GetVisibleRowInformation(mSearchRow);
     if (ri->element->GetType() != ElementType::ELEMENT_TYPE_TIMING) {
-        wxMessageBox("Replace All is only supported on timing tracks.", "Replace All", wxOK | wxICON_INFORMATION);
+        wxMessageBox(_("Replace All is only supported on timing tracks."), _("Replace All"), wxOK | wxICON_INFORMATION);
         return;
     }
 
     EffectLayer* effectLayer = mSequenceElements->GetVisibleEffectLayer(mSearchRow);
     if (effectLayer == nullptr) {
-        wxMessageBox("No effect layer found.", "Replace All", wxOK | wxICON_INFORMATION);
+        wxMessageBox(_("No effect layer found."), _("Replace All"), wxOK | wxICON_INFORMATION);
         return;
     }
 
-    wxTextEntryDialog dlg(const_cast<EffectsGrid*>(this), "Enter replacement text:", "Replace All", mSearchText);
+    wxTextEntryDialog dlg(const_cast<EffectsGrid*>(this), _("Enter replacement text:"), _("Replace All"), mSearchText);
     OptimiseDialogPosition(&dlg);
     if (dlg.ShowModal() != wxID_OK) {
         return;
@@ -980,9 +980,9 @@ void EffectsGrid::Replace() {
             Draw();
         }
 
-        xlights->SetStatusText(wxString::Format("Replaced %d occurrence(s).", replacedCount));
+        xlights->SetStatusText(wxString::Format(_("Replaced %d occurrence(s)."), replacedCount));
     } else {
-        wxMessageBox("No matching text found for replacement.", "Replace All", wxOK | wxICON_INFORMATION);
+        wxMessageBox(_("No matching text found for replacement."), _("Replace All"), wxOK | wxICON_INFORMATION);
     }
 }
 
@@ -1329,7 +1329,7 @@ void EffectsGrid::OnGridPopup(wxCommandEvent& event) {
         }
 
         if (found_locked) {
-            wxMessageBox("Locked words in the way - Can not break down phrase", "Error", wxOK);
+            wxMessageBox(_("Locked words in the way - Can not break down phrase"), _("Error"), wxOK);
         } else {
             word_layer->UnSelectAllEffects();
             word_layer->SelectEffectsInTimeRange(phrase_effect->GetStartTimeMS(), phrase_effect->GetEndTimeMS());
@@ -1374,7 +1374,7 @@ void EffectsGrid::OnGridPopup(wxCommandEvent& event) {
         }
 
         if (found_locked) {
-            wxMessageBox("Locked words in the way - Can not break down phrase", "Error", wxOK);
+            wxMessageBox(_("Locked words in the way - Can not break down phrase"), _("Error"), wxOK);
             word_layer->UnSelectAllEffects();
         } else {
             word_layer->DeleteSelectedEffects(mSequenceElements->get_undo_mgr());
@@ -1452,7 +1452,7 @@ void EffectsGrid::OnGridPopup(wxCommandEvent& event) {
         }
 
         if (found_locked) {
-            wxMessageBox("Locked phonemes in the way - Can not break down word", "Error", wxOK);
+            wxMessageBox(_("Locked phonemes in the way - Can not break down word"), _("Error"), wxOK);
         } else {
             phoneme_layer->UnSelectAllEffects();
             phoneme_layer->SelectEffectsInTimeRange(word_effect->GetStartTimeMS(), word_effect->GetEndTimeMS());
@@ -1498,7 +1498,7 @@ void EffectsGrid::OnGridPopup(wxCommandEvent& event) {
         }
 
         if (found_locked) {
-            wxMessageBox("Locked phonemes in the way - Can not break down words", "Error", wxOK);
+            wxMessageBox(_("Locked phonemes in the way - Can not break down words"), _("Error"), wxOK);
             phoneme_layer->UnSelectAllEffects();
         } else {
             phoneme_layer->DeleteSelectedEffects(mSequenceElements->get_undo_mgr());
@@ -1558,7 +1558,7 @@ Effect* EffectsGrid::FillRandomEffects() {
                 std::swap(timingIndex1, timingIndex2);
             }
             if (timingIndex1 != -1 && timingIndex2 != -1) {
-                wxProgressDialog prog("Generating random effects", "This may take some time", 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE | wxPD_CAN_ABORT);
+                wxProgressDialog prog(_("Generating random effects"), _("This may take some time"), 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE | wxPD_CAN_ABORT);
                 prog.Show();
                 float progValue = 0;
                 float den = (float)((row2 - row1 + 1) * (timingIndex2 - timingIndex1 + 1));
@@ -5282,7 +5282,7 @@ void EffectsGrid::SetEffectsDescription() {
             }
 
             if (description != thisdescription) {
-                if (wxMessageBox("Effects already have differing descriptions. Are you sure you want to change them all to the same value", "Overwrite description", wxYES_NO) == wxYES) {
+                if (wxMessageBox(_("Effects already have differing descriptions. Are you sure you want to change them all to the same value"), _("Overwrite description"), wxYES_NO) == wxYES) {
                     if (description == "")
                         description = thisdescription;
                     break;
@@ -5294,7 +5294,7 @@ void EffectsGrid::SetEffectsDescription() {
         }
 
         if (oktocont && efs.size() > 0) {
-            wxTextEntryDialog dlg(this, "Enter a description to associate with this effect", "Description", description);
+            wxTextEntryDialog dlg(this, _("Enter a description to associate with this effect"), _("Description"), description);
             OptimiseDialogPosition(&dlg);
             if (dlg.ShowModal() == wxID_OK) {
                 mSequenceElements->get_undo_mgr().CreateUndoStep();
@@ -7249,27 +7249,27 @@ void EffectsGrid::SetEffectStatusText(Effect* eff) const {
                     }
 
                     if (isExactMatch) {
-                        columnInfo = wxString::Format(" spans: %d timing marks (exact)", columnCount);
+                        columnInfo = " " + wxString::Format(_("spans: %d timing marks (exact)"), columnCount);
                     } else {
-                        columnInfo = wxString::Format(" spans: %d timing marks (partial)", columnCount);
+                        columnInfo = " " + wxString::Format(_("spans: %d timing marks (partial)"), columnCount);
                     }
                 }
             }
         }
 
-        wxString disabledStr = eff->IsEffectRenderDisabled() ? "DISABLED" : "";
+        wxString disabledStr = eff->IsEffectRenderDisabled() ? _("DISABLED") : wxString();
 
         wxString fadeInfo = "";
         double fadeInTime = eff->GetSettings().GetDouble("T_TEXTCTRL_Fadein");
         double fadeOutTime = eff->GetSettings().GetDouble("T_TEXTCTRL_Fadeout");
         if (fadeInTime > 0) {
-            fadeInfo += wxString::Format(" fadein: %.2fs", fadeInTime);
+            fadeInfo += " " + wxString::Format(_("fadein: %.2fs"), fadeInTime);
         }
         if (fadeOutTime > 0) {
-            fadeInfo += wxString::Format(" fadeout: %.2fs", fadeOutTime);
+            fadeInfo += " " + wxString::Format(_("fadeout: %.2fs"), fadeOutTime);
         }
 
-        wxString e = wxString::Format("start: %s end: %s duration: %s%s%s %s %s %s",
+        wxString e = wxString::Format(_("start: %s end: %s duration: %s%s%s %s %s %s"),
                                       FORMATTIME(eff->GetStartTimeMS()),
                                       FORMATTIME(eff->GetEndTimeMS()),
                                       FORMATTIME(eff->GetEndTimeMS() - eff->GetStartTimeMS()),
@@ -8818,10 +8818,10 @@ void EffectsGrid::UpdateEffectMoveDragState(int x, int y, bool snapToTiming, boo
         if (minStart != INT_MAX) {
             ((MainSequencer*)mParent)->PanelWaveForm->SetEffectDragOverride(minStart, maxEnd);
             xlights->SetStatusText(
-                wxString::Format("start: %s  end: %s  duration: %s%s",
+                wxString::Format(_("start: %s  end: %s  duration: %s%s"),
                                  FORMATTIME(minStart), FORMATTIME(maxEnd),
                                  FORMATTIME(maxEnd - minStart),
-                                 mEffectMoveLockTime ? "  [timing locked]" : ""), true);
+                                 mEffectMoveLockTime ? "  " + _("[timing locked]") : wxString()), true);
         }
     }
 
@@ -9214,7 +9214,7 @@ void EffectsGrid::CopyModelEffectsToModels(int row_number) {
     }
 
     if (choices.IsEmpty()) {
-        wxMessageBox("No other models found in this sequence.", "Copy Layers/SubModels to Models",
+        wxMessageBox(_("No other models found in this sequence."), _("Copy Layers/SubModels to Models"),
                      wxOK | wxICON_INFORMATION, (wxWindow*)mParent);
         return;
     }
@@ -9476,8 +9476,8 @@ void EffectsGrid::PasteModelEffectsWithSubModelLayers(ModelElement* me, Element*
     }
     if (hasRemainingEffects) {
         std::string promptName = (pasteTargets.size() == 1) ? pasteTargets.front()->GetName() : me->GetModelName();
-        int answer = wxMessageBox(wxString::Format("'%s' already has effects.\nErase existing effects before pasting?", promptName.c_str()),
-                                  "Erase Existing Effects", wxYES_NO | wxICON_QUESTION, (wxWindow*)mParent);
+        int answer = wxMessageBox(wxString::Format(_("'%s' already has effects.\nErase existing effects before pasting?"), promptName.c_str()),
+                                  _("Erase Existing Effects"), wxYES_NO | wxICON_QUESTION, (wxWindow*)mParent);
         if (answer == wxYES) {
             auto eraseAllEffects = [&undo_mgr](Element* elem) {
                 for (size_t i = 0; i < elem->GetEffectLayerCount(); ++i) {
@@ -9662,13 +9662,13 @@ void EffectsGrid::DuplicateSelectedTimingToTrack() {
     }
 
     if (choices.IsEmpty()) {
-        wxMessageBox("No other timing tracks found in this sequence.", "Duplicate Selection to Timing Track",
+        wxMessageBox(_("No other timing tracks found in this sequence."), _("Duplicate Selection to Timing Track"),
                      wxOK | wxICON_INFORMATION, (wxWindow*)mParent);
         return;
     }
 
-    wxSingleChoiceDialog dlg((wxWindow*)mParent, "Duplicate the selected timing marks to which timing track?",
-                             "Duplicate Selection to Timing Track", choices);
+    wxSingleChoiceDialog dlg((wxWindow*)mParent, _("Duplicate the selected timing marks to which timing track?"),
+                             _("Duplicate Selection to Timing Track"), choices);
     if (dlg.ShowModal() != wxID_OK) {
         return;
     }
@@ -9697,8 +9697,8 @@ void EffectsGrid::DuplicateSelectedTimingToTrack() {
     destElement->SetCollapsed(false);
 
     if (skipped > 0) {
-        wxMessageBox(wxString::Format("%d timing mark(s) were skipped because they overlap existing marks on the destination track.", skipped),
-                     "Duplicate Selection to Timing Track", wxOK | wxICON_WARNING, (wxWindow*)mParent);
+        wxMessageBox(wxString::Format(_("%d timing mark(s) were skipped because they overlap existing marks on the destination track."), skipped),
+                     _("Duplicate Selection to Timing Track"), wxOK | wxICON_WARNING, (wxWindow*)mParent);
     }
 
     mSequenceElements->PopulateRowInformation();
@@ -9952,7 +9952,7 @@ void EffectsGrid::CreateSymbolFromEffect()
 
     EffectSymbolManager& symbolMgr = mSequenceElements->GetEffectSymbolManager();
 
-    wxTextEntryDialog dlg(this, "Enter a name for the effect symbol:", "Create Effect Symbol",
+    wxTextEntryDialog dlg(this, _("Enter a name for the effect symbol:"), _("Create Effect Symbol"),
         xlights->GetEffectManager().GetEffectName(targetEffect->GetEffectIndex()) + " Symbol");
 
     if (dlg.ShowModal() != wxID_OK) {
@@ -9961,19 +9961,19 @@ void EffectsGrid::CreateSymbolFromEffect()
 
     std::string symbolName = dlg.GetValue().ToStdString();
     if (symbolName.empty()) {
-        wxMessageBox("Symbol name cannot be empty.", "Error", wxOK | wxICON_ERROR, this);
+        wxMessageBox(_("Symbol name cannot be empty."), _("Error"), wxOK | wxICON_ERROR, this);
         return;
     }
 
     if (symbolMgr.GetSymbolByName(symbolName) != nullptr) {
-        wxMessageBox("A symbol with this name already exists. Please choose a different name.",
-            "Error", wxOK | wxICON_ERROR, this);
+        wxMessageBox(_("A symbol with this name already exists. Please choose a different name."),
+            _("Error"), wxOK | wxICON_ERROR, this);
         return;
     }
 
     if (!SymbolEdits::Create(*mSequenceElements, symbolName, targetEffect).empty()) {
-        wxMessageBox(wxString::Format("Symbol '%s' created successfully.\nThe effect is now linked to this symbol.",
-            symbolName.c_str()), "Symbol Created", wxOK | wxICON_INFORMATION, this);
+        wxMessageBox(wxString::Format(_("Symbol '%s' created successfully.\nThe effect is now linked to this symbol."),
+            symbolName.c_str()), _("Symbol Created"), wxOK | wxICON_INFORMATION, this);
     }
 }
 

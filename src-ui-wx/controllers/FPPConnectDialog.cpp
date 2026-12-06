@@ -262,8 +262,8 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
     FlexGridSizer1->Fit(this);
     FlexGridSizer1->SetSizeHints(this);
 
-    wxProgressDialog prgs("Discovering FPP Instances",
-                          "Discovering FPP Instances", 100, parent);
+    wxProgressDialog prgs(_("Discovering FPP Instances"),
+                          _("Discovering FPP Instances"), 100, parent);
     prgs.Pulse("Discovering FPP Instances");
     prgs.Show();
 
@@ -439,8 +439,8 @@ void FPPConnectDialog::OnIPSortClick(wxCommandEvent& evt) {
 
 void FPPConnectDialog::HostSortMenu(wxContextMenuEvent& event) {
     wxMenu mnu;
-    mnu.Append(ID_POPUP_MNU_SORT_NAME, "Sort by HostName");
-    mnu.Append(ID_POPUP_MNU_SORT_IP, "Sort by IP Address");
+    mnu.Append(ID_POPUP_MNU_SORT_NAME, _("Sort by HostName"));
+    mnu.Append(ID_POPUP_MNU_SORT_IP, _("Sort by IP Address"));
     mnu.Connect(ID_POPUP_MNU_SORT_NAME, wxEVT_COMMAND_MENU_SELECTED, wxCommandEventHandler(FPPConnectDialog::OnHostSortClick), NULL, this);
     mnu.Connect(ID_POPUP_MNU_SORT_IP, wxEVT_COMMAND_MENU_SELECTED, wxCommandEventHandler(FPPConnectDialog::OnIPSortClick), NULL, this);
     PopupMenu(&mnu);
@@ -449,8 +449,8 @@ void FPPConnectDialog::HostSortMenu(wxContextMenuEvent& event) {
 void FPPConnectDialog::CapePopupMenu(wxContextMenuEvent& event)
 {
     wxMenu mnu;
-    mnu.Append(ID_POPUP_MNU_SELECT_ALL, "Select All");
-    mnu.Append(ID_POPUP_MNU_DESELECT_ALL, "Deselect All");
+    mnu.Append(ID_POPUP_MNU_SELECT_ALL, _("Select All"));
+    mnu.Append(ID_POPUP_MNU_DESELECT_ALL, _("Deselect All"));
     mnu.Connect(wxEVT_COMMAND_MENU_SELECTED, wxCommandEventHandler(FPPConnectDialog::OnCapePopupClick), NULL, this);
     PopupMenu(&mnu);
 }
@@ -476,10 +476,10 @@ void FPPConnectDialog::OnCapePopupClick(wxCommandEvent& event)
 
 void FPPConnectDialog::UploadPopupMenu(wxContextMenuEvent& event) {
     wxMenu mnu;
-    mnu.Append(ID_POPUP_MNU_SELECT_ALL, "Select All");
-    mnu.Append(ID_POPUP_MNU_DESELECT_ALL, "Deselect All");
-    mnu.Append(ID_POPUP_MNU_SORT_UPLOAD, "Sort");
-    mnu.Append(ID_POPUP_MNU_SELECT_SUBNET, "Select Subnet");
+    mnu.Append(ID_POPUP_MNU_SELECT_ALL, _("Select All"));
+    mnu.Append(ID_POPUP_MNU_DESELECT_ALL, _("Deselect All"));
+    mnu.Append(ID_POPUP_MNU_SORT_UPLOAD, _("Sort"));
+    mnu.Append(ID_POPUP_MNU_SELECT_SUBNET, _("Select Subnet"));
     mnu.Connect(wxEVT_COMMAND_MENU_SELECTED, wxCommandEventHandler(FPPConnectDialog::OnUploadPopupClick), NULL, this);
     PopupMenu(&mnu);
 }
@@ -547,7 +547,7 @@ void FPPConnectDialog::SelectIPsWithSubnet() {
 
 void FPPConnectDialog::MediaPopupMenu(wxContextMenuEvent& event) {
     wxMenu mnu;
-    mnu.Append(ID_POPUP_MNU_DESELECT_ALL, "Deselect All");
+    mnu.Append(ID_POPUP_MNU_DESELECT_ALL, _("Deselect All"));
     mnu.Connect(wxEVT_COMMAND_MENU_SELECTED, wxCommandEventHandler(FPPConnectDialog::OnMediaPopupClick), NULL, this);
     PopupMenu(&mnu);
 }
@@ -1387,7 +1387,7 @@ void FPPConnectDialog::PromptForOutdatedModels(FPPUploadProgressDialog *prgs, co
                    "\n\nFPP uses them for Display Testing and pixel overlays in place of the models it creates from the "
                    "string outputs, so they will light the wrong pixels.\n\n"
                    "Upload models to these instances now? FPPD will restart.";
-    wxMessageDialog dlg(prgs, msg, "Outdated Models on FPP", wxYES_NO | wxICON_WARNING | wxCENTRE);
+    wxMessageDialog dlg(prgs, msg, _("Outdated Models on FPP"), wxYES_NO | wxICON_WARNING | wxCENTRE);
     dlg.SetYesNoLabels("Upload Models", "Leave As Is");
     if (dlg.ShowModal() != wxID_YES) {
         for (const auto& [r, idx] : resultIndex) {
@@ -1969,22 +1969,22 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
     // The results list is only worth keeping on screen when FPP Connect itself stays open.
     const bool stayOpen = KeepWinOpen->Get3StateValue() == wxCHK_CHECKED && !_closeRequestedDuringUpload;
     if (messages != "") {
-        xlframe->SetStatusText("FPP Connect Upload had errors or warnings", 0);
+        xlframe->SetStatusText(_("FPP Connect Upload had errors or warnings"), 0);
         spdlog::warn("FPP Connect Upload had errors or warnings:\n" + messages);
         if (stayOpen) {
             prgs->finishStep(ToUTF8(_("Controller messages")),
                              ToUTF8(wxString::Format(wxPLURAL("%d controller reported problems", "%d controllers reported problems", (int)messageResults.size()), (int)messageResults.size())),
                              true, messageResults);
         } else {
-            wxMessageBox(messages, "Problems Uploading", wxOK | wxCENTRE, this);
+            wxMessageBox(messages, _("Problems Uploading"), wxOK | wxCENTRE, this);
         }
         prgs->finish(prgs->isCancelled(), 2, stayOpen);
     } else {
         if (cancelled) {
-            xlframe->SetStatusText("FPP Connect Upload Cancelled", 0);
+            xlframe->SetStatusText(_("FPP Connect Upload Cancelled"), 0);
             prgs->finish(prgs->isCancelled(), 1, stayOpen);
         } else {
-            xlframe->SetStatusText("FPP Connect Upload Complete", 0);
+            xlframe->SetStatusText(_("FPP Connect Upload Complete"), 0);
             prgs->finish(false, 0, stayOpen);
         }
     };
@@ -2208,12 +2208,12 @@ void FPPConnectDialog::OnCancelButtonClick(wxCommandEvent& event)
 void FPPConnectDialog::SequenceListPopup(wxTreeListEvent& event)
 {
     wxMenu mnu;
-    mnu.Append(ID_POPUP_MNU_SELECT_ALL, "Select All");
-    mnu.Append(ID_POPUP_MNU_DESELECT_ALL, "Clear Selections");
-    mnu.Append(ID_POPUP_MNU_SELECT_HIGH, "Select Highlighted");
-    mnu.Append(ID_POPUP_MNU_DESELECT_HIGH, "Deselect Highlighted");
-    mnu.Append(ID_POPUP_MNU_SELECT_BATCH, "Select Batch Render");
-    mnu.Append(ID_POPUP_MNU_SELECT_FAILED, "Select Failed Uploads");
+    mnu.Append(ID_POPUP_MNU_SELECT_ALL, _("Select All"));
+    mnu.Append(ID_POPUP_MNU_DESELECT_ALL, _("Clear Selections"));
+    mnu.Append(ID_POPUP_MNU_SELECT_HIGH, _("Select Highlighted"));
+    mnu.Append(ID_POPUP_MNU_DESELECT_HIGH, _("Deselect Highlighted"));
+    mnu.Append(ID_POPUP_MNU_SELECT_BATCH, _("Select Batch Render"));
+    mnu.Append(ID_POPUP_MNU_SELECT_FAILED, _("Select Failed Uploads"));
     mnu.Connect(wxEVT_MENU, (wxObjectEventFunction)&FPPConnectDialog::OnPopup, nullptr, this);
     PopupMenu(&mnu);
 }
@@ -2222,8 +2222,8 @@ void FPPConnectDialog::OnFPPReDiscoverClick(wxCommandEvent& event) {
     int curSize = instances.size();
     std::list<std::string> add;
   
-    wxProgressDialog prgs("Discovering FPP Instances",
-                          "Discovering FPP Instances", 100, this);
+    wxProgressDialog prgs(_("Discovering FPP Instances"),
+                          _("Discovering FPP Instances"), 100, this);
     prgs.Pulse("Discovering FPP Instances");
 
     std::string fppConnectIP = "";
@@ -2274,7 +2274,7 @@ void FPPConnectDialog::OnFPPReDiscoverClick(wxCommandEvent& event) {
 
 void FPPConnectDialog::OnAddFPPButtonClick(wxCommandEvent& event)
 {
-    wxTextEntryDialog dlg(this, "Find FPP Instance", "Enter IP address or hostname for FPP Instance");
+    wxTextEntryDialog dlg(this, _("Find FPP Instance"), _("Enter IP address or hostname for FPP Instance"));
     if (dlg.ShowModal() == wxID_OK && ip_utils::IsIPValidOrHostname(ToStdString(dlg.GetValue()))) {
         std::string ipAd = ToStdString(dlg.GetValue());
         int curSize = instances.size();

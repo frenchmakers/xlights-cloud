@@ -70,6 +70,8 @@
 #include "app-shell/EmailDialog.h"
 #include "import_export/ExportSettings.h"
 #include "shared/utils/BitmapCache.h"
+#include "shared/utils/TranslatedDockArt.h"
+#include "diagnostics/CheckReportTranslation.h"
 #include "shared/utils/ExternalHooksUI.h"
 #include "diagnostics/FindDataPanel.h"
 #include "render/SequenceBulkEdits.h"
@@ -640,7 +642,7 @@ public:
     virtual wxMenu* CreatePopupMenu() override
     {
         wxMenu* menu = new wxMenu;
-        menu->Append(NEWINSTANCE_ID, "Open New Instance");
+        menu->Append(NEWINSTANCE_ID, _("Open New Instance"));
         return menu;
     }
 
@@ -719,13 +721,13 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
         auto showBox = [level, msg]() {
             switch (level) {
             case AppCallbacks::DisplayMessageLevel::Error:
-                wxMessageBox(msg, "Error", wxICON_ERROR | wxOK);
+                wxMessageBox(msg, _("Error"), wxICON_ERROR | wxOK);
                 break;
             case AppCallbacks::DisplayMessageLevel::Warning:
-                wxMessageBox(msg, "Warning", wxICON_WARNING | wxOK);
+                wxMessageBox(msg, _("Warning"), wxICON_WARNING | wxOK);
                 break;
             case AppCallbacks::DisplayMessageLevel::Info:
-                wxMessageBox(msg, "Information", wxICON_INFORMATION | wxOK);
+                wxMessageBox(msg, _("Information"), wxICON_INFORMATION | wxOK);
                 break;
             }
         };
@@ -824,7 +826,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     Create(parent, wxID_ANY, _("<use variables in xLightsMain.h>"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_FRAME_STYLE, _T("wxID_ANY"));
     SetClientSize(wxSize(1411,1103));
-    MainAuiManager = new wxAuiManager(this, wxAUI_MGR_ALLOW_FLOATING|wxAUI_MGR_DEFAULT);
+    MainAuiManager = new TranslatedAuiManager(this, wxAUI_MGR_ALLOW_FLOATING|wxAUI_MGR_DEFAULT);
     MainToolBar = new xlAuiToolBar(this, ID_AUITOOLBAR_MAIN, wxDefaultPosition, wxDefaultSize, wxAUI_TB_DEFAULT_STYLE);
     MainToolBar->AddTool(ID_AUITOOLBAR_OPENSHOW, _("Open Show Directory"), GetToolbarBitmapBundle("wxART_FOLDER_OPEN"), wxNullBitmap, wxITEM_NORMAL, _("Select Show Directory"), wxEmptyString, NULL);
     MainToolBar->AddTool(ID_AUITOOLBAR_NEWSEQUENCE, _("New Sequence"), GetToolbarBitmapBundle("wxART_NEW"), wxNullBitmap, wxITEM_NORMAL, _("New Sequence"), wxEmptyString, NULL);
@@ -943,7 +945,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     FlexGridSizerPreview->AddGrowableRow(0);
     PanelPreview->SetSizer(FlexGridSizerPreview);
     PanelSequencer = new wxPanel(Notebook1, XLIGHTS_SEQUENCER_TAB, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL|wxWANTS_CHARS, _T("XLIGHTS_SEQUENCER_TAB"));
-    m_mgr = new wxAuiManager(PanelSequencer, wxAUI_MGR_ALLOW_FLOATING|wxAUI_MGR_DEFAULT);
+    m_mgr = new TranslatedAuiManager(PanelSequencer, wxAUI_MGR_ALLOW_FLOATING|wxAUI_MGR_DEFAULT);
     Notebook1->AddPage(PanelPreview, _("Layout"), true);
     Notebook1->AddPage(PanelSequencer, _("Sequencer"));
     MainAuiManager->AddPane(Notebook1, wxAuiPaneInfo().Name(_T("MainPain")).CenterPane().Caption(_("Pane caption")).PaneBorder(false));
@@ -1450,6 +1452,8 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     MainAuiManager->Update();
 
     Notebook1->SetArtProvider(new wxAuiGenericTabArt());
+    MainAuiManager->SetArtProvider(new TranslatedCaptionDockArt<>());
+    m_mgr->SetArtProvider(new TranslatedCaptionDockArt<>());
 
     // Moving between monitors with different scaling: keep the frame's pixel size (see
     // MSWWindowProc) instead of letting wx resize it, and just relayout the contents.
@@ -1730,7 +1734,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     layoutPanel = new LayoutPanel(PanelPreview, this, PanelSequencer);
     spdlog::debug("LayoutPanel creation done.");
-    layoutPanel->LabelDirectoriesFooter->SetToolTip("Click to change the show folder. Shift+click to open it in the file manager.");
+    layoutPanel->LabelDirectoriesFooter->SetToolTip(_("Click to change the show folder. Shift+click to open it in the file manager."));
     layoutPanel->LabelDirectoriesFooter->SetCursor(wxCursor(wxCURSOR_HAND));
     layoutPanel->LabelDirectoriesFooter->Bind(wxEVT_LEFT_UP,
                              [this](wxMouseEvent& e) {
@@ -2062,7 +2066,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
             if (!PromptForShowDirectory(true, dir)) {
                 CurrentDir = "";
                 splash.Hide();
-                wxMessageBox("Exiting as setting a show folder is not optional.");
+                wxMessageBox(_("Exiting as setting a show folder is not optional."));
                 wxExit();
                 return;
             }
@@ -2080,7 +2084,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
         if (!OfferDefaultShowDirectory(true)) {
             CurrentDir = "";
             splash.Hide();
-            wxMessageBox("Exiting as setting a show folder is not optional.");
+            wxMessageBox(_("Exiting as setting a show folder is not optional."));
             wxExit();
             return;
         }
@@ -2195,7 +2199,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
 #ifdef __WXOSX__
     revertToMenu = new wxMenu;
-    revertToMenu->Append(wxID_ANY, "Last Saved");
+    revertToMenu->Append(wxID_ANY, _("Last Saved"));
     revertToMenuItem = MenuFile->Insert(5, ID_MENUITEM_REVERTTO, _("Revert To..."), revertToMenu, wxEmptyString);
     MenuFile->Bind(wxEVT_MENU_OPEN, [&](wxMenuEvent& event) {
         event.Skip();
@@ -2261,7 +2265,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     RegisterPlatformTextDrawingContext();
 
     MenuItem_File_Save->Enable(true);
-    MenuItem_File_Save->SetItemLabel("Save Setup\tCTRL-s");
+    MenuItem_File_Save->SetItemLabel(_("Save Setup\tCTRL-s"));
 
     splash.Hide();
 
@@ -2787,15 +2791,15 @@ void xLightsFrame::DoPostStartupCommands()
         static bool hasWarned = false;
         if (verMaj < 8 && !hasWarned) {
             hasWarned = true;
-            wxMessageBox("Windows 7 has known issues rendering some effects.  Support for Windows 7 may be removed entirely soon.",
-                         "Windows Version",
+            wxMessageBox(_("Windows 7 has known issues rendering some effects.  Support for Windows 7 may be removed entirely soon."),
+                         _("Windows Version"),
                          wxICON_INFORMATION | wxCENTER | wxOK);
         }
 #endif
 #ifdef __WXOSX__
         if (hasFullDiskAccess()) {
-            wxMessageBox("xLights has been granted \"Full Disk Access\" in System settings.  This is strongly discouraged.",
-                         "Full Disk Access Detected",
+            wxMessageBox(_("xLights has been granted \"Full Disk Access\" in System settings.  This is strongly discouraged."),
+                         _("Full Disk Access Detected"),
                          wxICON_INFORMATION | wxCENTER | wxOK);
         }
 #endif
@@ -2851,9 +2855,48 @@ void xLightsFrame::LogPerspective(const wxString& perspective) const
     }
 }
 
+// Paragraphs of XLIGHTS_LICENSE, listed for the translation catalog. The text is
+// translated paragraph by paragraph, so a paragraph changed upstream simply
+// shows in English until the catalog catches up.
+[[maybe_unused]] static const char* const LICENSE_PARAGRAPHS[] = {
+    wxTRANSLATE("xLights Copyright 2010-2013 Matt Brown\nNutcracker Copyright 2012-2013 Sean Meighan"),
+    wxTRANSLATE("This file is part of xLights."),
+    wxTRANSLATE("xLights is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. xLights is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more details."),
+    wxTRANSLATE("You should have received a copy of the GNU General Public License along with xLights.  If not, see <http://www.gnu.org/licenses/>."),
+    wxTRANSLATE("xLights website is http://xlights.org"),
+    wxTRANSLATE("Acknowledgements"),
+    wxTRANSLATE("xLights relies on several open-source libraries: wxWidgets, libav, sdl, spdlog, box2d and irrXML."),
+    wxTRANSLATE("Code for serial port communication was inspired by the ctb library written by Joachim Buermann. Code for base64 encoding and decoding was written by Rene Nyffenegger.")
+};
+
+static wxString TranslatedLicenseText()
+{
+    wxArrayString lines = wxSplit(wxString(XLIGHTS_LICENSE), '\n', '\0');
+    wxString result, current;
+    auto flush = [&]() {
+        if (!current.empty()) {
+            result += wxGetTranslation(current);
+            current.clear();
+        }
+    };
+    for (const auto& line : lines) {
+        if (line.empty()) {
+            flush();
+            result += "\n\n";
+        } else {
+            if (!current.empty()) {
+                current += "\n";
+            }
+            current += line;
+        }
+    }
+    flush();
+    return result;
+}
+
 void xLightsFrame::OnAbout(wxCommandEvent& event)
 {
-    wxString hdg = wxString::Format(_(L"About xLights\u2122 %s"), GetDisplayVersionString());
+    wxString hdg = wxString::Format(_("About %s %s"), wxString(L"xLights\u2122"), GetDisplayVersionString());
     wxString ver = wxString::Format(_("Version: %s\n%s"), GetDisplayVersionString(), wxVERSION_STRING);
 #if defined(_MSC_VER)
     ver += wxString::Format("\nVisual C++ %d" ,_MSC_VER);
@@ -2871,7 +2914,7 @@ void xLightsFrame::OnAbout(wxCommandEvent& event)
 
     dlg.VersionLabel->SetLabel(ver);
     dlg.SetTitle(hdg);
-    dlg.LegalTextLabel->SetLabel(XLIGHTS_LICENSE);
+    dlg.LegalTextLabel->SetLabel(TranslatedLicenseText());
     dlg.MainSizer->Fit(&dlg);
     dlg.MainSizer->SetSizeHints(&dlg);
 
@@ -3145,7 +3188,7 @@ void xLightsFrame::OnNotebook1PageChanged1(wxAuiNotebookEvent& event)
         GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "OnNotebook1PageChanged");
         SetStatusText(_(""));
         MenuItem_File_Save->Enable(!readOnlyMode);
-        MenuItem_File_Save->SetItemLabel("Save Layout\tCTRL-s");
+        MenuItem_File_Save->SetItemLabel(_("Save Layout\tCTRL-s"));
         layoutPanel->RestoreFloatingPanes();
         if (IsControllerListVisible()) {
             RefreshControllerStatusNow();
@@ -3158,10 +3201,10 @@ void xLightsFrame::OnNotebook1PageChanged1(wxAuiNotebookEvent& event)
             _effectPresetsInitialized = true;
         }
         EffectSettingsTimer.Start(50, wxTIMER_ONE_SHOT);
-        MenuItem_File_Save->SetItemLabel("Save Sequence\tCTRL-s");
+        MenuItem_File_Save->SetItemLabel(_("Save Sequence\tCTRL-s"));
         MenuItem_File_Save->Enable(MenuItem_File_SaveAs_Sequence->IsEnabled());
     } else {
-        MenuItem_File_Save->SetItemLabel("Save");
+        MenuItem_File_Save->SetItemLabel(_("Save"));
         SetStatusText(_(""));
     }
     SetAudioControls();
@@ -3457,7 +3500,7 @@ void xLightsFrame::DoBackup(bool prompt, bool startup, bool forceallfiles)
 
     //  first make sure there is a Backup sub directory
     if (_backupDirectory == "") {
-        wxMessageBox("Backup directory has not been set. Aborting backup.");
+        wxMessageBox(_("Backup directory has not been set. Aborting backup."));
         return;
     }
 
@@ -3666,7 +3709,7 @@ void xLightsFrame::BackupDirectory(wxString sourceDir, wxString targetDirName, w
         }
     }
 
-    SetStatusText("All xml files backed up.");
+    SetStatusText(_("All xml files backed up."));
 }
 
 bool xLightsFrame::isRandom_(wxControl* ctl, const char* debug)
@@ -4105,7 +4148,7 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
     if (exportStatus) {
         spdlog::debug("Finished writing house-preview video.");
         float elapsedTime = sw.Time() / 1000.0; // msec => sec
-        SetStatusText(wxString::Format("'%s' exported in %4.3f sec.", path.c_str(), elapsedTime));
+        SetStatusText(wxString::Format(_("'%s' exported in %4.3f sec."), path.c_str(), elapsedTime));
     } else {
         DisplayError("Exporting house preview video failed.  " + emsg, this);
     }
@@ -4141,7 +4184,9 @@ void AUIToolbarButtonWrapper::Enable(bool b)
 void xLightsFrame::SetGridSpacing(int size)
 {
     mGridSpacing = size;
-    DEFAULT_ROW_HEADING_HEIGHT = size + 6;
+    // The row heading and the effect grid draw in physical pixels on Windows.
+    DEFAULT_ROW_HEADING_HEIGHT = FromDIP(size + 6);
+    mainSequencer->PanelRowHeadings->ApplySavedWidth();
     mainSequencer->PanelRowHeadings->Refresh();
     mainSequencer->PanelEffectGrid->Refresh();
 }
@@ -4344,8 +4389,8 @@ void xLightsFrame::CheckUnsavedChanges()
         // to the user what this prompt is for
         Notebook1->SetSelection(LAYOUTTAB);
 
-        if (wxYES == wxMessageBox("Save Models, Views, and Perspectives changes?",
-                                  "Models, Views, and Perspectives Changes Confirmation", wxICON_QUESTION | wxYES_NO | wxNO_DEFAULT, this)) {
+        if (wxYES == wxMessageBox(_("Save Models, Views, and Perspectives changes?"),
+                                  _("Models, Views, and Perspectives Changes Confirmation"), wxICON_QUESTION | wxYES_NO | wxNO_DEFAULT, this)) {
             SaveEffectsFile();
         } else {
             // Changes were explicitly discarded, so their autosave is not
@@ -4359,15 +4404,15 @@ void xLightsFrame::CheckUnsavedChanges()
         // to the user what this prompt is for
         Notebook1->SetSelection(LAYOUTTAB);
 
-        if (wxYES == wxMessageBox("Save Network Setup changes?",
-                                  "Networks Changes Confirmation", wxICON_QUESTION | wxYES_NO | wxNO_DEFAULT, this)) {
+        if (wxYES == wxMessageBox(_("Save Network Setup changes?"),
+                                  _("Networks Changes Confirmation"), wxICON_QUESTION | wxYES_NO | wxNO_DEFAULT, this)) {
             SaveNetworksFile();
         }
     }
 
     if (UnsavedPresetChanges) {
-        if (wxYES == wxMessageBox("Save Effect Preset changes?",
-                                  "Effect Presets Changes Confirmation",
+        if (wxYES == wxMessageBox(_("Save Effect Preset changes?"),
+                                  _("Effect Presets Changes Confirmation"),
                                   wxICON_QUESTION | wxYES_NO | wxNO_DEFAULT, this)) {
             SavePresetsFile();
         } else {
@@ -4881,7 +4926,7 @@ std::string xLightsFrame::PackageDebugFiles(bool showDialog)
     wxLogNull logNo; // kludge: avoid "error 0" message from wxWidgets after new file is written
 
     if (showDialog) {
-        wxFileDialog fd(this, "Zip file to create.", zipDir, zipFileName, "zip file(*.zip)|*.zip", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+        wxFileDialog fd(this, _("Zip file to create."), zipDir, zipFileName, "zip file(*.zip)|*.zip", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
         if (fd.ShowModal() == wxID_CANCEL) {
             return "";
         }
@@ -5589,7 +5634,7 @@ std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile)
         }
     }
 
-    wxProgressDialog prog("Check Sequence", "", 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
+    wxProgressDialog prog(_("Check Sequence"), "", 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
     prog.Show();
     CheckSequenceReport report;
 
@@ -5929,6 +5974,9 @@ std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile)
         TempFileManager::GetTempFileManager().AddTempFile(ToStdString(destCss));
 
         std::string html = report.GenerateHTML(IsDarkMode());
+        if (wxTranslations* tr = wxTranslations::Get()) {
+            html = CheckReportTranslation::TranslateHTML(html, tr->GetBestTranslation("xlights", wxLANGUAGE_ENGLISH_US));
+        }
         f.Write(html.c_str(), html.length());
         f.Close();
 
@@ -6232,10 +6280,10 @@ void xLightsFrame::OnMenuItemShiftEffectsAndTimingSelected(wxCommandEvent& event
 {
     if (CurrentSeqXmlFile == nullptr)
         return;
-    wxTextEntryDialog ted(this, "Enter the number of milliseconds to shift all effects and timing marks:\n\n"
+    wxTextEntryDialog ted(this, _("Enter the number of milliseconds to shift all effects and timing marks:\n\n"
         "Note: Will be rounded to the nearest timing interval.\n"
-        "      Effects shifted left may be truncated or deleted.",
-        "Shift Effects And Timings", "", wxOK | wxCANCEL | wxCENTER);
+        "      Effects shifted left may be truncated or deleted."),
+        _("Shift Effects And Timings"), "", wxOK | wxCANCEL | wxCENTER);
     if (ted.ShowModal() == wxID_OK) {
         int milliseconds = wxAtoi(ted.GetValue());
         if (CurrentSeqXmlFile->GetSequenceLoaded()) {
@@ -6254,11 +6302,11 @@ void xLightsFrame::OnMenuItemShiftEffectsAndTimingSelected(wxCommandEvent& event
 
 void xLightsFrame::OnMenuItemShiftSelectedEffectsSelected(wxCommandEvent& event)
 {
-    wxTextEntryDialog ted(this, "Enter the number of milliseconds to shift the selected effects:\n\n"
+    wxTextEntryDialog ted(this, _("Enter the number of milliseconds to shift the selected effects:\n\n"
                                 "Note: Will be rounded to the nearest timing interval.\n"
                                 "      Effects shifted left may be truncated or deleted.\n"
-                                "      Effects that would overlap unselected effects wont be moved.",
-                          "Shift Selected Effects", "", wxOK | wxCANCEL | wxCENTER);
+                                "      Effects that would overlap unselected effects wont be moved."),
+                          _("Shift Selected Effects"), "", wxOK | wxCANCEL | wxCENTER);
     if (ted.ShowModal() == wxID_OK) {
         int milliseconds = wxAtoi(ted.GetValue());
         if (CurrentSeqXmlFile->GetSequenceLoaded()) {
@@ -6279,10 +6327,10 @@ void xLightsFrame::OnMenuItemShiftEffectsSelected(wxCommandEvent& event)
 {
     if (CurrentSeqXmlFile == nullptr)
         return;
-    wxTextEntryDialog ted(this, "Enter the number of milliseconds to shift all effects:\n\n"
+    wxTextEntryDialog ted(this, _("Enter the number of milliseconds to shift all effects:\n\n"
                                 "Note: Will be rounded to the nearest timing interval.\n"
-                                "      Effects shifted left may be truncated or deleted.",
-                          "Shift Effects", "", wxOK | wxCANCEL | wxCENTER);
+                                "      Effects shifted left may be truncated or deleted."),
+                          _("Shift Effects"), "", wxOK | wxCANCEL | wxCENTER);
     if (ted.ShowModal() == wxID_OK) {
         int milliseconds = wxAtoi(ted.GetValue());
         if (CurrentSeqXmlFile->GetSequenceLoaded()) {
@@ -6320,7 +6368,7 @@ void xLightsFrame::OfferSaveBeforeUpload(wxWindow* parent)
         spdlog::info("Upload: not offering to save the collaboration session's temporary copy of the sequence.");
         return;
     }
-    if (wxMessageBox("Open sequence has not been saved. If you plan on uploading it to FPP then it needs to be saved. Do you want to save it now?", "Save Sequence", wxYES_NO | wxCENTRE, parent) == wxYES) {
+    if (wxMessageBox(_("Open sequence has not been saved. If you plan on uploading it to FPP then it needs to be saved. Do you want to save it now?"), _("Save Sequence"), wxYES_NO | wxCENTRE, parent) == wxYES) {
         SaveSequence();
     }
 }
@@ -6419,7 +6467,7 @@ void xLightsFrame::OnMenuItem_EffectSymbolsSelected(wxCommandEvent& event)
 void xLightsFrame::OnMenuItem_ConvertSymbolsSelected(wxCommandEvent& event)
 {
     if (CurrentSeqXmlFile == nullptr) {
-        wxMessageBox("Please open a sequence first.", "No Sequence", wxOK | wxICON_INFORMATION, this);
+        wxMessageBox(_("Please open a sequence first."), _("No Sequence"), wxOK | wxICON_INFORMATION, this);
         return;
     }
 
@@ -6427,7 +6475,7 @@ void xLightsFrame::OnMenuItem_ConvertSymbolsSelected(wxCommandEvent& event)
     std::vector<EffectSymbol*> symbols = symbolMgr.GetAllSymbols();
 
     if (symbols.empty()) {
-        wxMessageBox("There are no effect symbols in this sequence.", "No Symbols", wxOK | wxICON_INFORMATION, this);
+        wxMessageBox(_("There are no effect symbols in this sequence."), _("No Symbols"), wxOK | wxICON_INFORMATION, this);
         return;
     }
 
@@ -6442,7 +6490,7 @@ void xLightsFrame::OnMenuItem_ConvertSymbolsSelected(wxCommandEvent& event)
         "Do you want to continue?",
         linkedCount, (int)symbols.size());
 
-    if (wxMessageBox(message, "Convert Symbols to Effects", wxYES_NO | wxICON_QUESTION, this) != wxYES) {
+    if (wxMessageBox(message, _("Convert Symbols to Effects"), wxYES_NO | wxICON_QUESTION, this) != wxYES) {
         return;
     }
 
@@ -6450,8 +6498,8 @@ void xLightsFrame::OnMenuItem_ConvertSymbolsSelected(wxCommandEvent& event)
 
     mainSequencer->PanelEffectGrid->Refresh();
 
-    wxMessageBox(wxString::Format("Converted %d effect(s) and removed %d symbol(s).", linkedCount, (int)symbols.size()),
-                 "Conversion Complete", wxOK | wxICON_INFORMATION, this);
+    wxMessageBox(wxString::Format(_("Converted %d effect(s) and removed %d symbol(s)."), linkedCount, (int)symbols.size()),
+                 _("Conversion Complete"), wxOK | wxICON_INFORMATION, this);
 }
 
 std::string xLightsFrame::PackageSequence(bool showDialogs)
@@ -6473,7 +6521,7 @@ std::string xLightsFrame::PackageSequence(bool showDialogs)
 
     bool convertSymbols = false;
     if (showDialogs) {
-        wxFileDialog fd(this, "Zip file to create.", CurrentDir, filename, "zip file(*.zip;*.xsqz)|*.xsqz;*.zip", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+        wxFileDialog fd(this, _("Zip file to create."), CurrentDir, filename, "zip file(*.zip;*.xsqz)|*.xsqz;*.zip", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
         if (fd.ShowModal() == wxID_CANCEL) {
             return "";
         }
@@ -6481,10 +6529,10 @@ std::string xLightsFrame::PackageSequence(bool showDialogs)
 
         if (_sequenceElements.GetEffectSymbolManager().GetSymbolCount() > 0) {
             int result = wxMessageBox(
-                "This sequence contains effect symbols which may not be compatible with older xLights versions.\n\n"
+                _("This sequence contains effect symbols which may not be compatible with older xLights versions.\n\n"
                 "Would you like to convert symbols to regular effects for the packaged sequence?\n\n"
-                "Note: Your original sequence will not be modified.",
-                "Effect Symbols Detected",
+                "Note: Your original sequence will not be modified."),
+                _("Effect Symbols Detected"),
                 wxYES_NO | wxICON_QUESTION, this);
             convertSymbols = (result == wxYES);
         }
@@ -6497,7 +6545,7 @@ std::string xLightsFrame::PackageSequence(bool showDialogs)
 
     spdlog::debug("Packaging sequence into {}.", (const char*)filePath.c_str());
 
-    wxProgressDialog prog("Package Sequence", "", 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
+    wxProgressDialog prog(_("Package Sequence"), "", 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
     prog.Show();
 
     // Collect the desktop-specific extras: house background image
@@ -6782,7 +6830,7 @@ std::string xLightsFrame::MoveToShowFolder(const std::string& file, const std::s
 bool xLightsFrame::CleanupSequenceFileLocations()
 {
     if (GetShowDirectory() == "") {
-        wxMessageBox("Show directory invalid. Cleanup aborted.");
+        wxMessageBox(_("Show directory invalid. Cleanup aborted."));
         return false;
     }
 
@@ -6859,12 +6907,12 @@ void xLightsFrame::OnMenuItem_CleanupFileLocationsSelected(wxCommandEvent& event
     spdlog::debug("Cleaning up file locations.");
     CleanupRGBEffectsFileLocations();
     if (CurrentSeqXmlFile != nullptr) {
-        SetStatusText("Cleaning up file locations.");
+        SetStatusText(_("Cleaning up file locations."));
         CleanupSequenceFileLocations();
-        SetStatusText("Cleaning up file locations ... DONE.");
+        SetStatusText(_("Cleaning up file locations ... DONE."));
         wxBell();
     } else {
-        wxMessageBox("You must have a sequence opened in order to run Cleanup File Locations.", "Missing Sequence", wxOK);
+        wxMessageBox(_("You must have a sequence opened in order to run Cleanup File Locations."), _("Missing Sequence"), wxOK);
     }
     spdlog::debug("Cleaning up file locations ... DONE.");
 }
@@ -6889,18 +6937,18 @@ void xLightsFrame::PlayerError(const wxString& msg)
 void xLightsFrame::BuildToolbarsMenu()
 {
     static const std::pair<wxString, wxString> entries[] = {
-        { "Main Tool Bar", "Main Toolbar" },
-        { "Play Tool Bar", "Play Toolbar" },
-        { "Windows Tool Bar", "Windows Toolbar" },
-        { "Edit Tool Bar", "Paste Toolbar" },
-        { "View Tool Bar", "View Toolbar" },
-        { "EffectsToolBar", "Effects Toolbar" },
-        { "Tools Tool Bar", "Tools Toolbar" },
+        { "Main Tool Bar", wxTRANSLATE("Main Toolbar") },
+        { "Play Tool Bar", wxTRANSLATE("Play Toolbar") },
+        { "Windows Tool Bar", wxTRANSLATE("Windows Toolbar") },
+        { "Edit Tool Bar", wxTRANSLATE("Paste Toolbar") },
+        { "View Tool Bar", wxTRANSLATE("View Toolbar") },
+        { "EffectsToolBar", wxTRANSLATE("Effects Toolbar") },
+        { "Tools Tool Bar", wxTRANSLATE("Tools Toolbar") },
     };
 
     int pos = 0;
     for (const auto& [paneName, label] : entries) {
-        wxMenuItem* item = new wxMenuItem(MenuItemToolbars, wxID_ANY, label, wxEmptyString, wxITEM_CHECK);
+        wxMenuItem* item = new wxMenuItem(MenuItemToolbars, wxID_ANY, wxGetTranslation(label), wxEmptyString, wxITEM_CHECK);
         MenuItemToolbars->Insert(pos++, item);
         wxString pane = paneName;
         Bind(wxEVT_MENU, [this, pane](wxCommandEvent&) { ToggleToolbarPane(pane); }, item->GetId());
@@ -6910,7 +6958,7 @@ void xLightsFrame::BuildToolbarsMenu()
 
     // Grouped with "Show AC Ramps" (immediately below) rather than in the
     // generic list above, since both toggle AC-editing-related UI.
-    wxMenuItem* acToolbarItem = new wxMenuItem(MenuItemToolbars, wxID_ANY, "AC Toolbar", wxEmptyString, wxITEM_CHECK);
+    wxMenuItem* acToolbarItem = new wxMenuItem(MenuItemToolbars, wxID_ANY, _("AC Toolbar"), wxEmptyString, wxITEM_CHECK);
     MenuItemToolbars->Insert(pos, acToolbarItem);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { ToggleToolbarPane("ACToolbar"); }, acToolbarItem->GetId());
     _toolbarMenuItems.emplace_back("ACToolbar", acToolbarItem);
@@ -7091,7 +7139,7 @@ void xLightsFrame::OnAC_DisableClick(wxCommandEvent& event)
         Button_ACIntensity->SetValue(true);
 
         if (mainSequencer->PanelEffectGrid->GetActiveTimingElement() == nullptr || mainSequencer->PanelEffectGrid->GetActiveTimingElement()->GetEffectLayer(0)->GetEffectCount() == 0) {
-            wxMessageBox("You need a timing track selected and timing marks in order to use AC mode. Ideally a timing track with lots of timing marks as you can only place effects between those marks.", "Warning", 5L, this);
+            wxMessageBox(_("You need a timing track selected and timing marks in order to use AC mode. Ideally a timing track with lots of timing marks as you can only place effects between those marks."), _("Warning"), 5L, this);
         }
     } else {
         ACToolbar->SetToolBitmap(ID_AUITOOLBARITEM_ACDISABLED, GetToolbarBitmapBundle("xlAC_DISABLED"));
@@ -7931,7 +7979,7 @@ void xLightsFrame::RequestReleaseList(int retriesLeft, bool canSkipUpdates, bool
         }
         spdlog::debug("Version update check failed. Unable to connect.");
         if (showMessageBoxes) {
-            wxMessageBox("Unable to connect.", "Version update check failed");
+            wxMessageBox(_("Unable to connect."), _("Version update check failed"));
         }
     });
 }
@@ -7942,7 +7990,7 @@ void xLightsFrame::HandleReleaseList(const std::string& resp, bool canSkipUpdate
     if (val.is_discarded()) {
         spdlog::debug("Version update check failed. Unable to connect.");
         if (showMessageBoxes) {
-            wxMessageBox("Unable to connect.", "Version update check failed");
+            wxMessageBox(_("Unable to connect."), _("Version update check failed"));
         }
         return;
     }
@@ -7995,7 +8043,7 @@ void xLightsFrame::HandleReleaseList(const std::string& resp, bool canSkipUpdate
     if (downloadURL.empty()) {
         spdlog::debug("Version update check failed. Unable to read available versions.");
         if (showMessageBoxes) {
-            wxMessageBox("Unable to read available versions.", "Version update check failed");
+            wxMessageBox(_("Unable to read available versions."), _("Version update check failed"));
         }
         return;
     }
@@ -8355,7 +8403,7 @@ void xLightsFrame::SetBackupPurgeDays(int nbpi)
 void xLightsFrame::OnMenuItem_DownloadSequencesSelected(wxCommandEvent& event)
 {
     if (CurrentDir == "") {
-        wxMessageBox("Show folder is not valid. Download aborted.");
+        wxMessageBox(_("Show folder is not valid. Download aborted."));
         return;
     }
 
@@ -8398,7 +8446,7 @@ void xLightsFrame::LoadPhonemeDictionaries()
         exeDir.ToStdString()
     };
 
-    wxProgressDialog dlg("Loading", "Loading phoneme dictionaries", 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
+    wxProgressDialog dlg(_("Loading"), _("Loading phoneme dictionaries"), 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
     dictionary.LoadDictionaries(searchDirs, [&dlg](int pct) { dlg.Update(pct); });
 }
 
@@ -8554,19 +8602,19 @@ void xLightsFrame::OnMenuItem_ShowKeyBindingsSelected(wxCommandEvent& event)
     // The key bindings dump is long — a plain wxMessageBox (NSAlert on macOS)
     // doesn't scroll and clips the bottom off on short displays (#5855).
     // Use a resizable dialog with a scrollable monospace text ctrl instead.
-    wxDialog dlg(this, wxID_ANY, "Key Bindings", wxDefaultPosition,
+    wxDialog dlg(this, wxID_ANY, _("Key Bindings"), wxDefaultPosition,
                  wxSize(700, 600),
                  wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
     wxBoxSizer* sizer = new wxBoxSizer(wxVERTICAL);
     wxTextCtrl* text = new wxTextCtrl(&dlg, wxID_ANY,
-                                      mainSequencer->keyBindings.Dump(),
+                                      wxString::FromUTF8(mainSequencer->keyBindings.Dump()),
                                       wxDefaultPosition, wxDefaultSize,
                                       wxTE_MULTILINE | wxTE_READONLY |
                                       wxTE_DONTWRAP | wxBORDER_SUNKEN);
     text->SetFont(wxFont(wxFontInfo(11).Family(wxFONTFAMILY_TELETYPE)));
     text->SetInsertionPoint(0);
     sizer->Add(text, 1, wxALL | wxEXPAND, 8);
-    wxButton* closeBtn = new wxButton(&dlg, wxID_OK, "Close");
+    wxButton* closeBtn = new wxButton(&dlg, wxID_OK, _("Close"));
     sizer->Add(closeBtn, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 8);
     dlg.SetSizer(sizer);
     dlg.SetMinSize(wxSize(400, 300));
@@ -8664,7 +8712,7 @@ void xLightsFrame::OnMenuItem_PrepareAudioSelected(wxCommandEvent& event)
     return;
 #endif
 
-    wxString filename = wxFileSelector("Choose reaper file describing the changes required to the audio.",
+    wxString filename = wxFileSelector(_("Choose reaper file describing the changes required to the audio."),
                                        CurrentDir, wxEmptyString, "*.rrp",
                                        "Reaper or xAudio files (*.rpp;*.xaudio)|*.rpp;*.xaudio|All files (*.*)|*.*",
                                        wxFD_OPEN | wxFD_FILE_MUST_EXIST, this);
@@ -8774,7 +8822,7 @@ void xLightsFrame::OnMenuItem_PrepareAudioSelected(wxCommandEvent& event)
                 }
 
                 if (edits.size() == 0) {
-                    SetStatusText("No edits found in RPP file.");
+                    SetStatusText(_("No edits found in RPP file."));
                     return;
                 }
             }
@@ -8861,16 +8909,16 @@ void xLightsFrame::OnMenuItem_PrepareAudioSelected(wxCommandEvent& event)
                     }
                 }
                 if (edits.size() == 0) {
-                    SetStatusText("No edits found in xAudio file.");
+                    SetStatusText(_("No edits found in xAudio file."));
                     return;
                 }
             } else {
-                SetStatusText("Invalid xAudio file.");
+                SetStatusText(_("Invalid xAudio file."));
                 return;
             }
         }
 
-        SetStatusText("Loading audio files.");
+        SetStatusText(_("Loading audio files."));
 
         // load the audio files
         std::map<std::string, AudioManager*> sourceSongs;
@@ -8914,7 +8962,7 @@ void xLightsFrame::OnMenuItem_PrepareAudioSelected(wxCommandEvent& event)
                 } else {
                     if (ok && sampleRate != it.second->GetRate()) {
                         spdlog::debug("Songs do not all have the same bitrate ... unable to do the required mixing.");
-                        wxMessageBox("In order to prepare the audio all the input songs must have the same sample rate.");
+                        wxMessageBox(_("In order to prepare the audio all the input songs must have the same sample rate."));
                         ok = false;
                     }
                 }
@@ -8922,7 +8970,7 @@ void xLightsFrame::OnMenuItem_PrepareAudioSelected(wxCommandEvent& event)
         }
 
         if (sampleRate == -1) {
-            SetStatusText("Audio file creation failed - No input audio.");
+            SetStatusText(_("Audio file creation failed - No input audio."));
             ok = false;
         }
 
@@ -8945,7 +8993,7 @@ void xLightsFrame::OnMenuItem_PrepareAudioSelected(wxCommandEvent& event)
                     // check the data is actually loaded
                     audio->GetRawLeftData(audio->GetTrackSize() - 1);
 
-                    SetStatusText("Combining audio clips.");
+                    SetStatusText(_("Combining audio clips."));
 
                     spdlog::debug("Processing sample from {}.", it.file);
                     long startOutput = sampleRate * it.start;
@@ -9027,7 +9075,7 @@ void xLightsFrame::OnMenuItem_PrepareAudioSelected(wxCommandEvent& event)
             if (FileExists(targetFile)) {
                 if (wxMessageBox(targetFile.GetFullPath() + " already exists. Do you want to overwrite it?", "Replace", wxYES_NO | wxCENTRE, this) == wxNO) {
                     wxFileDialog fd(this,
-                                    "Choose filename to save the audio as.",
+                                    _("Choose filename to save the audio as."),
                                     targetFile.GetPath(),
                                     targetFile.GetName(),
 #ifdef __WXOSX__
@@ -9045,20 +9093,20 @@ void xLightsFrame::OnMenuItem_PrepareAudioSelected(wxCommandEvent& event)
                     }
                 }
             }
-            SetStatusText("Saving output file.");
+            SetStatusText(_("Saving output file."));
 
             if (!AudioManager::EncodeAudio(left,
                                right,
                                sampleRate,
                                targetFile.GetFullPath(),
                                firstAudio)) {
-                wxMessageBox("Error creating audio file. See log for details.");
-                SetStatusText("Audio file creation failed.");
+                wxMessageBox(_("Error creating audio file. See log for details."));
+                SetStatusText(_("Audio file creation failed."));
             } else {
                 SetStatusText("Audio file created: " + targetFile.GetFullPath());
             }
         } else {
-            SetStatusText("Audio file creation failed.");
+            SetStatusText(_("Audio file creation failed."));
         }
 
         for (const auto& it : sourceSongs) {
@@ -9560,15 +9608,15 @@ void xLightsFrame::OnMenuItemRestoreBackupSelected(wxCommandEvent& event)
         return;
     }
     if (CurrentSeqXmlFile != nullptr) {
-        wxMessageBox("Please Close the Open Sequence Before Using the Restore Backup Dialog");
+        wxMessageBox(_("Please Close the Open Sequence Before Using the Restore Backup Dialog"));
         return;
     }
     RestoreBackupDialog restore(showDirectory, _backupDirectory, this);
     if (restore.ShowModal() == wxID_OK) {
         auto restoreFolder = restore.GetRestoreFolder();
         auto restoreFiles = restore.GetRestoreFiles();
-        wxProgressDialog prgs("Restoring Backup",
-                              "Restoring Backup", 100, this);
+        wxProgressDialog prgs(_("Restoring Backup"),
+                              _("Restoring Backup"), 100, this);
 
         prgs.Pulse("Restoring Backup... " + restoreFolder);
         prgs.Show();
@@ -9807,7 +9855,7 @@ void xLightsFrame::PromoteToBaseShowFolder(const std::vector<std::string>& contr
 
     auto plan = BaseShowPromotion::BuildPlan(_outputManager, AllModels, AllObjects, controllers, models, objects);
     if (plan.empty()) {
-        wxMessageBox("Everything selected is already in the base show folder.", "Promote to Base Show Folder", wxOK | wxICON_INFORMATION, this);
+        wxMessageBox(_("Everything selected is already in the base show folder."), _("Promote to Base Show Folder"), wxOK | wxICON_INFORMATION, this);
         return;
     }
     if (wxMessageBox(BaseShowPromotion::Describe(plan, baseDir), "Promote to Base Show Folder", wxYES_NO | wxICON_QUESTION, this) != wxYES) {
@@ -9931,7 +9979,7 @@ std::vector<aiBase*> xLightsFrame::GetAIServices(aiType::TYPE serviceType) {
 void xLightsFrame::OnMenuItem_GenerateAIImageSelected(wxCommandEvent& event) {
     auto services = _serviceManager->findServices(aiType::TYPE::IMAGES);
     if (services.empty()) {
-        wxMessageBox("No AI Services Registered for creating images", "Error", wxICON_ERROR);
+        wxMessageBox(_("No AI Services Registered for creating images"), _("Error"), wxICON_ERROR);
         return;
     }
     auto serv = services[0];
@@ -9940,7 +9988,7 @@ void xLightsFrame::OnMenuItem_GenerateAIImageSelected(wxCommandEvent& event) {
         for (auto s : services) {
             choices.push_back(s->GetLLMName());
         }
-        wxSingleChoiceDialog dlg(this, "AI Image Generator", "Choose AI Image Generator", choices, nullptr);
+        wxSingleChoiceDialog dlg(this, _("AI Image Generator"), _("Choose AI Image Generator"), choices, nullptr);
         if (dlg.ShowModal() != wxID_CANCEL) {
             serv = services[dlg.GetSelection()];
         }

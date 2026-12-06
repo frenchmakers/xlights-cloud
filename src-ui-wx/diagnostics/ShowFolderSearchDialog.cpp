@@ -75,9 +75,9 @@ ShowFolderSearchDialog::ShowFolderSearchDialog(xLightsFrame* parent)
 	Connect(ID_BUTTON_OPEN, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&ShowFolderSearchDialog::OnButtonOpenClick);
 	//*)
 
-    ListCtrl_Folders->AppendColumn("Folder", wxLIST_FORMAT_LEFT,
+    ListCtrl_Folders->AppendColumn(_("Folder"), wxLIST_FORMAT_LEFT,
                                    wxLIST_AUTOSIZE);
-    ListCtrl_Folders->AppendColumn("Opens", wxLIST_FORMAT_CENTRE);
+    ListCtrl_Folders->AppendColumn(_("Opens"), wxLIST_FORMAT_CENTRE);
 
     _xLights = parent;
     auto const& files = FindLogFiles(FindLogFolders());
@@ -150,12 +150,12 @@ void ShowFolderSearchDialog::FindShowFolders(wxArrayString const& logs) {
     std::map<wxString, int> showFolders;
     //Show directory set to : D:\lights_data\cubicle.
     static wxRegEx logregex("Show directory set to : (.*)\\.");
-    wxProgressDialog dlg("Searching Log Files", "Searching log files", logs.size(), this, wxPD_APP_MODAL | wxPD_AUTO_HIDE | wxPD_CAN_ABORT);
+    wxProgressDialog dlg(_("Searching Log Files"), _("Searching log files"), logs.size(), this, wxPD_APP_MODAL | wxPD_AUTO_HIDE | wxPD_CAN_ABORT);
     dlg.Show();
     int i{ 0 };
     for (auto const& log : logs) {
         if (FileExists(log)) {
-            dlg.Update(i, "Reading " + log);
+            dlg.Update(i, wxString::Format(_("Reading %s"), log));
             wxFileName fn(log);
             wxFileInputStream input(fn.GetFullPath());
             if (input.IsOk()) {

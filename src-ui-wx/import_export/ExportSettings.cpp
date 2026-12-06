@@ -36,7 +36,7 @@ namespace ExportSettings
         choices.Add("Model Current");
         choices.Add("Model NULL Pixels");
 
-        wxMultiChoiceDialog dlg(parent, "Export to XLSX Options", "Fields to Include", choices);
+        wxMultiChoiceDialog dlg(parent, _("Export to XLSX Options"), _("Fields to Include"), choices);
         //OptimiseDialogPosition(&dlg);
 
         if (dlg.ShowModal() == wxID_OK ) {

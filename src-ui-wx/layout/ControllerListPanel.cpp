@@ -240,7 +240,7 @@ ControllerListPanel::ControllerListPanel(wxWindow* parent, xLightsFrame* frame, 
     wxBoxSizer* filterSizer = new wxBoxSizer(wxHORIZONTAL);
     _controllerFilterCtrl = new wxSearchCtrl(this, ID_TEXTCTRL_CONTROLLER_FILTER,
         wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER);
-    _controllerFilterCtrl->SetDescriptiveText("Filter controllers...");
+    _controllerFilterCtrl->SetDescriptiveText(_("Filter controllers..."));
     _controllerFilterCtrl->SetToolTip(wxFilterQuery::Hint());
     _controllerFilterCtrl->ShowCancelButton(true);
     _controllerFilterCtrl->Bind(wxEVT_TEXT_ENTER, &ControllerListPanel::OnControllerFilterTextChanged, this);
@@ -255,8 +255,8 @@ ControllerListPanel::ControllerListPanel(wxWindow* parent, xLightsFrame* frame, 
         });
     filterSizer->Add(_controllerFilterCtrl, 1, wxEXPAND | wxTOP, 2);
 
-    _btnFullColumns = new wxButton(this, wxID_ANY, "Show All Info", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
-    _btnFullColumns->SetToolTip("Show every controller column for every controller in a larger window");
+    _btnFullColumns = new wxButton(this, wxID_ANY, _("Show All Info"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+    _btnFullColumns->SetToolTip(_("Show every controller column for every controller in a larger window"));
     _btnFullColumns->Bind(wxEVT_BUTTON, &ControllerListPanel::OnFullColumnsClick, this);
     filterSizer->Add(_btnFullColumns, 0, wxEXPAND | wxLEFT | wxTOP, 2);
 
@@ -285,7 +285,12 @@ void ControllerListPanel::CreateTree() {
     // Column 0 (Name) is fixed; the rest are appended in saved order because
     // wxTreeListCtrl cannot programmatically reorder columns after creation.
     // With no saved order, columns default to CTRL_COLS' (alphabetical) order.
-    _tree->AppendColumn(CTRL_COLS[0].title, wxCOL_WIDTH_AUTOSIZE, wxALIGN_LEFT, wxCOL_RESIZABLE);
+    std::vector<const char*> englishTitles;
+    for (size_t i = 0; i < CTRL_COL_COUNT; i++) {
+        englishTitles.push_back(CTRL_COLS[i].title);
+    }
+    RegisterTranslatedColumnTitles(englishTitles);
+    _tree->AppendColumn(TranslatedColumnTitle(CTRL_COLS[0].title), wxCOL_WIDTH_AUTOSIZE, wxALIGN_LEFT, wxCOL_RESIZABLE);
     wxArrayString saved = wxSplit(GetXLightsConfig()->Read("LayoutControllerListCols", ""), ',');
     wxArrayString order;
     for (const auto& t : saved) {
@@ -301,7 +306,7 @@ void ControllerListPanel::CreateTree() {
         }
     }
     for (const auto& t : order) {
-        _tree->AppendColumn(t, wxCOL_WIDTH_AUTOSIZE, wxALIGN_LEFT,
+        _tree->AppendColumn(TranslatedColumnTitle(t), wxCOL_WIDTH_AUTOSIZE, wxALIGN_LEFT,
                             wxCOL_RESIZABLE | wxCOL_REORDERABLE);
     }
     _colIdx.assign(CTRL_COL_COUNT, 0);
@@ -351,7 +356,7 @@ void ControllerListPanel::CreateTree() {
 
 int ControllerListPanel::ColIndex(const wxString& title) const {
     for (unsigned i = 0; i < _tree->GetColumnCount(); i++) {
-        if (_tree->GetDataView()->GetColumn(i)->GetTitle() == title) {
+        if (ColumnTitleKey(_tree->GetDataView()->GetColumn(i)->GetTitle()) == title) {
             return (int)i;
         }
     }
@@ -365,9 +370,9 @@ void ControllerListPanel::SaveColumnOrder() {
         for (unsigned j = 0; j < _tree->GetColumnCount(); j++) {
             auto* col = _tree->GetDataView()->GetColumn(j);
             auto p = _tree->GetDataView()->GetColumnPosition(col);
-            if (p == (int)i && col->GetTitle() != CTRL_COLS[0].title) {
+            if (p == (int)i && ColumnTitleKey(col->GetTitle()) != CTRL_COLS[0].title) {
                 if (!colOrder.empty()) colOrder += ",";
-                colOrder += col->GetTitle();
+                colOrder += ColumnTitleKey(col->GetTitle());
             }
         }
     }
@@ -599,12 +604,12 @@ void ControllerListPanel::RefreshControllerPlacementProperties(ControllerObject*
     if (!have) {
         auto* lbl = _propGrid->Append(new wxBoolProperty("Show Label", "LayoutShowLabel", co->GetShowLabel()));
         lbl->SetEditor("CheckBox");
-        lbl->SetHelpString("Draws the controller name under its box in the preview.");
+        lbl->SetHelpString(_("Draws the controller name under its box in the preview."));
         auto* sz = _propGrid->Append(new wxIntProperty("Label Size (%)", "LayoutLabelSize", co->GetLabelSize()));
         sz->SetAttribute("Min", ControllerObject::MIN_LABEL_SIZE);
         sz->SetAttribute("Max", ControllerObject::MAX_LABEL_SIZE);
         sz->SetEditor("SpinCtrl");
-        sz->SetHelpString("Size of the name label, as a percentage of the size that fits it to the box.");
+        sz->SetHelpString(_("Size of the name label, as a percentage of the size that fits it to the box."));
         sz->Enable(co->GetShowLabel());
         // Base-reference overload - it dynamic_casts to the concrete location
         // internally; the typed ones are private.
@@ -815,15 +820,15 @@ void ControllerListPanel::OnContextMenu(wxTreeListEvent& event) {
     bool canUpload = allowed && selected.size() == 1 && selected.front()->SupportsUpload();
 
     mnu.Append(ID_CTRL_MNU_ADDETHERNET, ethernet)->Enable(allowed);
-    mnu.Append(ID_CTRL_MNU_ADDNULL, "Insert NULL")->Enable(allowed);
-    mnu.Append(ID_CTRL_MNU_ADDSERIAL, "Insert DMX/LOR/DLight/Renard")->Enable(allowed);
-    mnu.Append(ID_CTRL_MNU_ACTIVE, "Activate")->Enable(canActivate);
-    mnu.Append(ID_CTRL_MNU_ACTIVEXLIGHTS, "Activate in xLights Only")->Enable(canActivate);
-    mnu.Append(ID_CTRL_MNU_INACTIVE, "Deactivate")->Enable(canActivate);
-    mnu.Append(ID_CTRL_MNU_DELETE, "Delete")->Enable(allowed && !selected.empty());
-    mnu.Append(ID_CTRL_MNU_UNLINKFROMBASE, "Unlink from Base Show Folder")->Enable(allowed && allFromBase);
+    mnu.Append(ID_CTRL_MNU_ADDNULL, _("Insert NULL"))->Enable(allowed);
+    mnu.Append(ID_CTRL_MNU_ADDSERIAL, _("Insert DMX/LOR/DLight/Renard"))->Enable(allowed);
+    mnu.Append(ID_CTRL_MNU_ACTIVE, _("Activate"))->Enable(canActivate);
+    mnu.Append(ID_CTRL_MNU_ACTIVEXLIGHTS, _("Activate in xLights Only"))->Enable(canActivate);
+    mnu.Append(ID_CTRL_MNU_INACTIVE, _("Deactivate"))->Enable(canActivate);
+    mnu.Append(ID_CTRL_MNU_DELETE, _("Delete"))->Enable(allowed && !selected.empty());
+    mnu.Append(ID_CTRL_MNU_UNLINKFROMBASE, _("Unlink from Base Show Folder"))->Enable(allowed && allFromBase);
     if (!_frame->GetOutputManager()->GetBaseShowDir().empty()) {
-        mnu.Append(ID_CTRL_MNU_PROMOTETOBASE, "Promote to Base Show Folder")->Enable(allowed && !allFromBase && !selected.empty() && _frame->CanPromoteToBaseShowFolder());
+        mnu.Append(ID_CTRL_MNU_PROMOTETOBASE, _("Promote to Base Show Folder"))->Enable(allowed && !allFromBase && !selected.empty() && _frame->CanPromoteToBaseShowFolder());
     }
     {
         auto* visMenu = new wxMenu();
@@ -844,7 +849,7 @@ void ControllerListPanel::OnContextMenu(wxTreeListEvent& event) {
             ++idx;
         }
         visMenu->Connect(wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&ControllerListPanel::OnPopup, nullptr, this);
-        mnu.Append(wxID_ANY, "Show on Layout", visMenu)->Enable(!selected.empty());
+        mnu.Append(wxID_ANY, _("Show on Layout"), visMenu)->Enable(!selected.empty());
     }
     bool isIpController = false;
     std::string targetIp;
@@ -854,22 +859,22 @@ void ControllerListPanel::OnContextMenu(wxTreeListEvent& event) {
         isIpController = !targetIp.empty() && targetIp != "MULTICAST";
     }
 
-    mnu.Append(ID_CTRL_MNU_UPLOADOUTPUT, "Upload Output")->Enable(canUpload);
-    mnu.Append(ID_CTRL_MNU_FPP_CONNECT, "FPP Connect")->Enable(allowed && isIpController);
+    mnu.Append(ID_CTRL_MNU_UPLOADOUTPUT, _("Upload Output"))->Enable(canUpload);
+    mnu.Append(ID_CTRL_MNU_FPP_CONNECT, _("FPP Connect"))->Enable(allowed && isIpController);
 
     mnu.AppendSeparator();
     wxMenu* sort = new wxMenu();
-    sort->Append(ID_CTRL_MNU_SORT_NAME, "by Name")->Enable(allowed);
-    sort->Append(ID_CTRL_MNU_SORT_ID, "by ID")->Enable(allowed);
-    sort->Append(ID_CTRL_MNU_SORT_IP, "by IP")->Enable(allowed);
-    sort->Append(ID_CTRL_MNU_SORT_FPP_PROXY, "by FPP Proxy")->Enable(allowed);
-    sort->Append(ID_CTRL_MNU_SORT_VENDOR, "by Controller Model")->Enable(allowed);
-    sort->Append(ID_CTRL_MNU_SORT_PROTOCOL, "by Controller Protocol")->Enable(allowed);
-    mnu.AppendSubMenu(sort, "Sort");
+    sort->Append(ID_CTRL_MNU_SORT_NAME, _("by Name"))->Enable(allowed);
+    sort->Append(ID_CTRL_MNU_SORT_ID, _("by ID"))->Enable(allowed);
+    sort->Append(ID_CTRL_MNU_SORT_IP, _("by IP"))->Enable(allowed);
+    sort->Append(ID_CTRL_MNU_SORT_FPP_PROXY, _("by FPP Proxy"))->Enable(allowed);
+    sort->Append(ID_CTRL_MNU_SORT_VENDOR, _("by Controller Model"))->Enable(allowed);
+    sort->Append(ID_CTRL_MNU_SORT_PROTOCOL, _("by Controller Protocol"))->Enable(allowed);
+    mnu.AppendSubMenu(sort, _("Sort"));
 
     mnu.AppendSeparator();
-    mnu.Append(ID_CTRL_MNU_EXPAND_ALL, "Expand All Controllers");
-    mnu.Append(ID_CTRL_MNU_COLLAPSE_ALL, "Collapse All");
+    mnu.Append(ID_CTRL_MNU_EXPAND_ALL, _("Expand All Controllers"));
+    mnu.Append(ID_CTRL_MNU_COLLAPSE_ALL, _("Collapse All"));
 
     mnu.Bind(wxEVT_MENU, &ControllerListPanel::OnPopup, this);
     PopupMenu(&mnu);
@@ -1029,7 +1034,7 @@ void ControllerListPanel::DeleteSelectedControllers() {
     auto todel = GetSelectedControllerNames();
     if (todel.empty()) return;
     auto msg = wxString::Format("Are you sure you want to delete %d controllers.", (int)todel.size());
-    if (wxMessageBox(msg, "Delete controller(s)", wxYES_NO) != wxYES) return;
+    if (wxMessageBox(msg, _("Delete controller(s)"), wxYES_NO) != wxYES) return;
     _frame->waitForPingsToComplete();
     _frame->AbortRender();
     for (const auto& it : todel) {
@@ -1153,8 +1158,8 @@ void ControllerListPanel::OnCharHook(wxKeyEvent& event) {
 }
 
 static const char* const NO_CONTROLLER_HINT =
-    "No controller selected. Pick a controller in the list to see its properties, "
-    "channel range and assigned models. The settings below apply to all controllers.";
+    wxTRANSLATE("No controller selected. Pick a controller in the list to see its properties, "
+                "channel range and assigned models. The settings below apply to all controllers.");
 
 wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
     _propsPanel = new wxPanel(parent, wxID_ANY);
@@ -1164,7 +1169,7 @@ wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
     _noSelectionHint->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
     _propsPanel->Bind(wxEVT_SIZE, [this](wxSizeEvent& e) {
         if (_noSelectionHint->IsShown()) {
-            _noSelectionHint->SetLabel(NO_CONTROLLER_HINT);
+            _noSelectionHint->SetLabel(wxGetTranslation(NO_CONTROLLER_HINT));
             _noSelectionHint->Wrap(std::max(120, e.GetSize().GetWidth() - 12));
             _noSelectionHint->InvalidateBestSize();
         }
@@ -1185,8 +1190,8 @@ wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
     });
     leftColSizer->Add(_ledPing, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, 2);
 
-    _btnAddController = new wxButton(_propsPanel, wxID_ANY, "Add");
-    _btnAddController->SetToolTip("Add Controller");
+    _btnAddController = new wxButton(_propsPanel, wxID_ANY, _("Add"));
+    _btnAddController->SetToolTip(_("Add Controller"));
     _btnAddController->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
         if (!NetworkChangesAllowed()) return;
         wxMenu mnu;
@@ -1195,8 +1200,8 @@ wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
             ethernet += "xxx";
         }
         mnu.Append(ID_CTRL_MNU_ADDETHERNET, ethernet);
-        mnu.Append(ID_CTRL_MNU_ADDNULL, "Add NULL");
-        mnu.Append(ID_CTRL_MNU_ADDSERIAL, "Add DMX/LOR/DLight/Renard");
+        mnu.Append(ID_CTRL_MNU_ADDNULL, _("Add NULL"));
+        mnu.Append(ID_CTRL_MNU_ADDSERIAL, _("Add DMX/LOR/DLight/Renard"));
         
         mnu.Bind(wxEVT_MENU, &ControllerListPanel::OnPopup, this);
         // On the button, not on this panel: the properties panel is reparented
@@ -1213,18 +1218,18 @@ wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
     // flags include wxEXTEND_LAST_ON_EACH_LINE, which would stretch the last
     // button on each row to fill the leftover width
     wxWrapSizer* buttonSizer = new wxWrapSizer(wxHORIZONTAL, wxWRAPSIZER_DEFAULT_FLAGS & ~wxEXTEND_LAST_ON_EACH_LINE);
-    _btnVisualise = new wxButton(_propsPanel, wxID_ANY, "Visualise");
-    _btnUploadInput = new wxButton(_propsPanel, wxID_ANY, "Upload Input");
-    _btnUploadOutput = new wxButton(_propsPanel, wxID_ANY, "Upload Output");
-    _btnOpen = new wxButton(_propsPanel, wxID_ANY, "Open");
-    _btnOpenProxy = new wxButton(_propsPanel, wxID_ANY, "Open Proxy");
+    _btnVisualise = new wxButton(_propsPanel, wxID_ANY, _("Visualise"));
+    _btnUploadInput = new wxButton(_propsPanel, wxID_ANY, _("Upload Input"));
+    _btnUploadOutput = new wxButton(_propsPanel, wxID_ANY, _("Upload Output"));
+    _btnOpen = new wxButton(_propsPanel, wxID_ANY, wxGETTEXT_IN_CONTEXT("button", "Open"));
+    _btnOpenProxy = new wxButton(_propsPanel, wxID_ANY, _("Open Proxy"));
     for (wxButton* b : { _btnVisualise, _btnUploadInput, _btnUploadOutput, _btnOpen, _btnOpenProxy }) {
         buttonSizer->Add(b, 0, wxALL, 2);
         b->Enable(false);
     }
     // global actions — not tied to the selected controller
     _btnFPPConnect = new wxButton(_propsPanel, wxID_ANY, "FPP Connect");
-    _btnDiscover = new wxButton(_propsPanel, wxID_ANY, "Discover");
+    _btnDiscover = new wxButton(_propsPanel, wxID_ANY, _("Discover"));
     for (wxButton* b : { _btnFPPConnect, _btnDiscover }) {
         buttonSizer->Add(b, 0, wxALL, 2);
     }
@@ -1235,6 +1240,7 @@ wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
 
     _propGrid = new xlPropertyGrid(_propsPanel, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                    wxPG_SPLITTER_AUTO_CENTER | wxPG_DEFAULT_STYLE);
+    _propGrid->EnableLabelTranslation();
     _propGrid->SetExtraStyle(wxWS_EX_PROCESS_IDLE | wxPG_EX_HELP_AS_TOOLTIPS);
     _propGrid->SetValidationFailureBehavior(wxPGVFBFlags::MarkCell | wxPGVFBFlags::Beep);
     _propGrid->AddActionTrigger(wxPGKeyboardAction::NextProperty, WXK_RETURN);
@@ -1327,7 +1333,7 @@ void ControllerListPanel::UpdateControllerProperties() {
     bool haveController = selections.size() == 1 && om->GetController(selections.front()) != nullptr;
     wxSizer* sizer = _propsPanel->GetSizer();
     if (!haveController) {
-        _noSelectionHint->SetLabel(NO_CONTROLLER_HINT);
+        _noSelectionHint->SetLabel(wxGetTranslation(NO_CONTROLLER_HINT));
         _noSelectionHint->Wrap(std::max(120, _propsPanel->GetClientSize().GetWidth() - 12));
         _noSelectionHint->InvalidateBestSize();
         sizer->Show(_noSelectionHint, true);
@@ -1353,7 +1359,7 @@ void ControllerListPanel::UpdateControllerProperties() {
 
         wxPGProperty* p = _propGrid->Append(new wxBoolProperty("Controller Sync", "ControllerSync", _frame->E131Sync()));
         p->SetEditor("CheckBox");
-        p->SetHelpString("Sends a sync packet at the end of each frame for controllers to synchronise light change to. Supported by E1.31, ArtNET and ZCPP. Controller support varies.");
+        p->SetHelpString(_("Sends a sync packet at the end of each frame for controllers to synchronise light change to. Supported by E1.31, ArtNET and ZCPP. Controller support varies."));
 
         if (_frame->E131Sync()) {
             p = _propGrid->Append(new wxUIntProperty("E1.31 Sync Universe", "E131SyncUniverse", om->GetSyncUniverse()));
@@ -1472,9 +1478,9 @@ void ControllerListPanel::UpdateControllerProperties() {
                     vis.Add("Layout Panel");
                     vis.Add("Always");
                     p = _propGrid->AppendIn(_propGrid->GetRoot(), new wxEnumProperty("Show on Layout", "LayoutVisibility", vis, 0));
-                    p->SetHelpString("Shows this controller as a movable box in the layout preview so you can place it where it physically sits. "
+                    p->SetHelpString(_("Shows this controller as a movable box in the layout preview so you can place it where it physically sits. "
                                      "Controller Tab Only shows it while this tab is selected; Layout Panel shows it anywhere in the layout editor "
-                                     "but not during playback; Always shows it everywhere.");
+                                     "but not during playback; Always shows it everywhere."));
                 }
                 auto* co = _frame->AllObjects.GetControllerObject(controller->GetName());
                 p->SetValue((int)(co != nullptr ? co->GetVisibility() : ControllerObject::Visibility::Off));
@@ -1483,7 +1489,7 @@ void ControllerListPanel::UpdateControllerProperties() {
 
             if (controller->IsFromBase() || !allowed) {
                 if (controller->IsFromBase()) {
-                    _propGrid->SetToolTip("This controller comes from the base folder and its properties cannot be edited.");
+                    _propGrid->SetToolTip(_("This controller comes from the base folder and its properties cannot be edited."));
                 } else {
                     _propGrid->SetToolTip(NetworkChangesBlockedReason());
                 }

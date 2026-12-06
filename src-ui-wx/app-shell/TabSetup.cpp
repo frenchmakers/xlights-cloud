@@ -172,7 +172,7 @@ bool xLightsFrame::SwitchToShowFolder(const wxString& dir, bool permanent)
         return true;
     }
     if (readOnlyMode) {
-        wxMessageBox("Show directory cannot be changed in read only mode.", "Read Only Mode", wxICON_INFORMATION | wxOK);
+        wxMessageBox(_("Show directory cannot be changed in read only mode."), _("Read Only Mode"), wxICON_INFORMATION | wxOK);
         return false;
     }
     // Access before the existence check: on the sandboxed build the folder may
@@ -287,16 +287,16 @@ void xLightsFrame::OfferConflictedCopies(const std::string& showDir)
     for (const auto& copy : found) {
         const wxString realName = wxFileName(wxString::FromUTF8(copy.realPath)).GetFullName();
         const wxString copyName = wxFileName(wxString::FromUTF8(copy.copyPath)).GetFullName();
-        wxString msg = wxString::Format("%s left a conflicted copy of %s:\n\n%s\n\n"
+        wxString msg = wxString::Format(_("%s left a conflicted copy of %s:\n\n%s\n\n"
                                         "It holds the changes of a save that happened at the same time as another one, which the sync "
                                         "could not combine. Merge them into %s?\n\n"
-                                        "After merging, the copy is moved to the backup folder.",
+                                        "After merging, the copy is moved to the backup folder."),
                                         wxString::FromUTF8(copy.client), realName, copyName, realName);
         if (copy.sameAsCurrent) {
-            msg += "\n\nIt holds the same as the current file, so merging only moves it out of the way.";
+            msg += "\n\n" + _("It holds the same as the current file, so merging only moves it out of the way.");
         }
-        wxMessageDialog ask(this, msg, "Conflicted Copy Found", wxYES_NO | wxCANCEL | wxICON_QUESTION);
-        ask.SetYesNoCancelLabels("Merge", "Ignore", "Not Now");
+        wxMessageDialog ask(this, msg, _("Conflicted Copy Found"), wxYES_NO | wxCANCEL | wxICON_QUESTION);
+        ask.SetYesNoCancelLabels(_("Merge"), _("Ignore"), _("Not Now"));
         const int answer = ask.ShowModal();
         if (answer == wxID_NO) {
             if (!CC::Ignore(showDir, installId, copy)) {
@@ -313,18 +313,18 @@ void xLightsFrame::OfferConflictedCopies(const std::string& showDir)
         std::string error;
         auto plan = CC::PrepareMerge(copy, base, &error);
         if (!plan || !plan->CanMerge()) {
-            DisplayError("Unable to merge " + copy.copyPath + (error.empty() ? std::string() : ": " + error), this);
+            DisplayError(wxString::Format(_("Unable to merge %s"), wxString::FromUTF8(copy.copyPath)).utf8_string() + (error.empty() ? std::string() : ": " + error), this);
             continue;
         }
         ShowFileMergeDialog::Labels labels;
-        labels.intro = "The conflicted copy and the current file both changed these. Choose which version to keep for each one.\n";
+        labels.intro = _("The conflicted copy and the current file both changed these. Choose which version to keep for each one.\n").utf8_string();
         labels.intro += base.source == CC::BaseSource::None
-                            ? "No earlier version of the file was found to compare them with, so every difference is listed."
-                            : "Everything else either of them changed is merged.";
-        labels.mine = "Copy";
-        labels.theirs = "Current";
-        labels.mineColumn = "The conflicted copy";
-        labels.theirsColumn = "The current file";
+                            ? _("No earlier version of the file was found to compare them with, so every difference is listed.").utf8_string()
+                            : _("Everything else either of them changed is merged.").utf8_string();
+        labels.mine = wxGETTEXT_IN_CONTEXT("merge side", "Copy").utf8_string();
+        labels.theirs = wxGETTEXT_IN_CONTEXT("merge side", "Current").utf8_string();
+        labels.mineColumn = _("The conflicted copy").utf8_string();
+        labels.theirsColumn = _("The current file").utf8_string();
         for (int attempt = 0;; ++attempt) {
             if (!plan->AllResolved()) {
                 ShowFileMergeDialog dlg(this, *plan, labels);
@@ -337,7 +337,7 @@ void xLightsFrame::OfferConflictedCopies(const std::string& showDir)
             if (done.writeResult == ShowSaveMerge::WriteResult::ChangedAgain && attempt < 3) {
                 auto again = CC::PrepareMerge(copy, base, &error);
                 if (!again || !again->CanMerge()) {
-                    DisplayError("Unable to merge " + copy.copyPath + (error.empty() ? std::string() : ": " + error), this);
+                    DisplayError(wxString::Format(_("Unable to merge %s"), wxString::FromUTF8(copy.copyPath)).utf8_string() + (error.empty() ? std::string() : ": " + error), this);
                     break;
                 }
                 again->AdoptResolutions(*plan);
@@ -345,13 +345,13 @@ void xLightsFrame::OfferConflictedCopies(const std::string& showDir)
                 continue;
             }
             if (!done.written) {
-                DisplayError("Unable to merge " + copy.copyPath + ": " + done.error, this);
+                DisplayError(wxString::Format(_("Unable to merge %s"), wxString::FromUTF8(copy.copyPath)).utf8_string() + ": " + done.error, this);
             } else if (!done.error.empty()) {
                 DisplayWarning(done.error, this);
             } else {
-                wxMessageBox(wxString::Format("%s was merged into %s.\n\nThe copy was moved to:\n%s\n\nThe file as it was before the merge was kept as:\n%s",
+                wxMessageBox(wxString::Format(_("%s was merged into %s.\n\nThe copy was moved to:\n%s\n\nThe file as it was before the merge was kept as:\n%s"),
                                               copyName, realName, wxString::FromUTF8(done.movedCopy), wxString::FromUTF8(done.keptCurrent)),
-                             "Conflicted Copy Merged", wxOK | wxICON_INFORMATION, this);
+                             _("Conflicted Copy Merged"), wxOK | wxICON_INFORMATION, this);
             }
             break;
         }
@@ -361,7 +361,7 @@ void xLightsFrame::OfferConflictedCopies(const std::string& showDir)
 bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
 {
     if (readOnlyMode) {
-        wxMessageBox("Show directory cannot be changed in read only mode.", "Read Only Mode", wxICON_INFORMATION | wxOK);
+        wxMessageBox(_("Show directory cannot be changed in read only mode."), _("Read Only Mode"), wxICON_INFORMATION | wxOK);
         return false;
     }
     
@@ -613,7 +613,7 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
                     "Please migrate these controllers to use DDP (preferred) or e1.31.",
                     controllerList);
 
-                wxMessageBox(message, "ZCPP Deprecated", wxOK | wxICON_WARNING, this);
+                wxMessageBox(message, _("ZCPP Deprecated"), wxOK | wxICON_WARNING, this);
             }
         }
     } else {
@@ -779,7 +779,7 @@ bool xLightsFrame::PromptForShowDirectory(bool permanent, const std::string &def
             else if (!wxDir(newdir).GetFirst(&fn)) {
             }
             // otherwise ... this may not be a show directory ... check the user is sure about this
-            else if (wxMessageBox("Folder chosen does not contain xLights show folder files and is not empty. Are you sure you chose the right folder?", "Possibly incorrect folder chosen.", wxYES_NO, this) == wxNO) {
+            else if (wxMessageBox(_("Folder chosen does not contain xLights show folder files and is not empty. Are you sure you chose the right folder?"), _("Possibly incorrect folder chosen."), wxYES_NO, this) == wxNO) {
                 dirOK = false;
             }
         }
@@ -797,8 +797,8 @@ bool xLightsFrame::OfferDefaultShowDirectory(bool permanent) {
     wxString documents = wxStandardPaths::Get().GetDocumentsDir();
     wxString defaultShowDir = documents + wxFileName::GetPathSeparator() + "xLights";
 
-    int answer = wxMessageBox("No show folder is set.\n\nWould you like xLights to create and use a default show folder at:\n\n" + defaultShowDir + "\n\nChoose No to pick a different folder.",
-                              "Create Default Show Folder", wxYES_NO | wxICON_QUESTION, this);
+    int answer = wxMessageBox(wxString::Format(_("No show folder is set.\n\nWould you like xLights to create and use a default show folder at:\n\n%s\n\nChoose No to pick a different folder."), defaultShowDir),
+                              _("Create Default Show Folder"), wxYES_NO | wxICON_QUESTION, this);
 
     if (answer != wxYES) {
         return PromptForShowDirectory(permanent);
@@ -807,7 +807,7 @@ bool xLightsFrame::OfferDefaultShowDirectory(bool permanent) {
     ObtainAccessToURL(documents, true);
     if (!wxFileName::DirExists(defaultShowDir)) {
         if (!wxFileName::Mkdir(defaultShowDir, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL)) {
-            DisplayError(ToStdString("Unable to create the default show folder:\n" + defaultShowDir + "\n\nPlease choose a folder instead."), this);
+            DisplayError(wxString::Format(_("Unable to create the default show folder:\n%s\n\nPlease choose a folder instead."), defaultShowDir), this);
             return PromptForShowDirectory(permanent);
         }
     }
@@ -1477,7 +1477,7 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
 
 
     spdlog::debug("[Discovery] Running controller discovery.");
-    SetStatusText("Running controller discovery ...");
+    SetStatusText(_("Running controller discovery ..."));
     SetCursor(wxCURSOR_WAIT);
 
     bool hasChanges = false;
@@ -1488,7 +1488,7 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
     discovery.Discover();
     FPP::FinishControllerSeeding(discovery, seeded);
 
-    SetStatusText("Processing discovered controllers...");
+    SetStatusText(_("Processing discovered controllers..."));
     spdlog::debug("[Discovery] Processing discovered controllers...");
     struct FPPDiscInfo {
         std::string hostname;
@@ -1696,7 +1696,7 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
         _outputModelManager.AddLayoutTabWork(OutputModelManager::WORK_CALCULATE_START_CHANNELS, "OnButton_DiscoverClick");
         PingActiveControllers();
     }
-    SetStatusText("Discovery complete.");
+    SetStatusText(_("Discovery complete."));
     spdlog::debug("[Discovery] Controller discovery complete.");
 }
 
@@ -1839,9 +1839,9 @@ void xLightsFrame::UploadControllerInput(Controller* controller) {
     if (controller == nullptr) return;
 
     if (IsControllerUploadLinked()) {
-        SetStatusText("Uploading inputs and outputs.");
+        SetStatusText(_("Uploading inputs and outputs."));
     } else {
-        SetStatusText("Uploading inputs.");
+        SetStatusText(_("Uploading inputs."));
     }
 
     SetCursor(wxCURSOR_WAIT);
@@ -1876,10 +1876,10 @@ void xLightsFrame::UploadControllerOutput(Controller* controller) {
     wxString message;
     auto caps = GetControllerCaps(controller->GetName());
     if (IsControllerUploadLinked() && caps != nullptr && caps->SupportsInputOnlyUpload()) {
-        SetStatusText("Uploading inputs and outputs.");
+        SetStatusText(_("Uploading inputs and outputs."));
         ok = UploadInputToController(controller, message);
     } else {
-        SetStatusText("Uploading outputs");
+        SetStatusText(_("Uploading outputs"));
     }
 
     if (ok) UploadOutputToController(controller, message);
@@ -1903,14 +1903,14 @@ bool xLightsFrame::UploadInputToController(Controller* controller, wxString &mes
 
     auto caps = GetControllerCaps(controller->GetName());
     if (caps != nullptr) {
-        SetStatusText("Uploading inputs to controller.");
+        SetStatusText(_("Uploading inputs to controller."));
         caps->Dump();
         if (caps->SupportsInputOnlyUpload()) {
             auto vendor = controller->GetVendor();
             auto model = controller->GetModel();
             auto ip = controller->GetResolvedIP(true);
             if (ip == "MULTICAST" || ip == "") {
-                wxTextEntryDialog dlg(this, "Controller IP Address", "IP Address", ip);
+                wxTextEntryDialog dlg(this, _("Controller IP Address"), _("IP Address"), ip);
                 if (dlg.ShowModal() != wxID_OK) {
                     SetCursor(wxCURSOR_ARROW);
                     return res;
@@ -1993,14 +1993,14 @@ bool xLightsFrame::UploadOutputToController(Controller* controller, wxString& me
 
     auto caps = GetControllerCaps(controller->GetName());
     if (caps != nullptr) {
-        SetStatusText("Uploading outputs to controller.");
+        SetStatusText(_("Uploading outputs to controller."));
         caps->Dump();
         if (caps->SupportsUpload()) {
             auto vendor = controller->GetVendor();
             auto model = controller->GetModel();
             auto ip = controller->GetResolvedIP(true);
             if (ip == "MULTICAST") {
-                wxTextEntryDialog dlg(this, "Controller IP Address", "IP Address", ip);
+                wxTextEntryDialog dlg(this, _("Controller IP Address"), _("IP Address"), ip);
                 if (dlg.ShowModal() != wxID_OK) {
                     SetCursor(wxCURSOR_ARROW);
                     return res;

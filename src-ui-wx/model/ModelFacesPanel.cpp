@@ -751,7 +751,7 @@ bool ModelFacesPanel::CanUsePencil() const
 
 void ModelFacesPanel::OnButtonMatrixAddClicked(wxCommandEvent& event)
 {
-    wxTextEntryDialog dlg(this, "New Face", "Enter name for new face definition");
+    wxTextEntryDialog dlg(this, _("New Face"), _("Enter name for new face definition"));
     if (dlg.ShowModal() == wxID_OK) {
         std::string n = Model::SafeModelName(dlg.GetValue().ToStdString(), true);
         if (!n.empty() && NameChoice->FindString(n) == wxNOT_FOUND) {
@@ -1536,12 +1536,12 @@ void ModelFacesPanel::OnNodeRangeGridCellRightClick(wxGridEvent& event)
 {
     wxMenu mnu;
 
-    mnu.Append(FACES_DIALOG_IMPORT_SUB, "Import SubModel");
+    mnu.Append(FACES_DIALOG_IMPORT_SUB, _("Import SubModel"));
 
     if (CustomColorNodeRanges->IsChecked() &&
         NodeRangeGrid->GetSelectedRows().GetCount() >= 2) {
         mnu.AppendSeparator();
-        mnu.Append(FACES_DIALOG_BULK_COLOR_CHANGE, "Bulk Color Change...");
+        mnu.Append(FACES_DIALOG_BULK_COLOR_CHANGE, _("Bulk Color Change..."));
     }
 
     mnu.Bind(wxEVT_COMMAND_MENU_SELECTED, [gridevent = event, this](wxCommandEvent& rightClkEvent) mutable {
@@ -1603,7 +1603,7 @@ void ModelFacesPanel::ImportSubmodel(wxGridEvent& event)
     }
 
     if (choices.GetCount() == 0) {
-        wxMessageBox("No SubModels Found.");
+        wxMessageBox(_("No SubModels Found."));
         return;
     }
 
@@ -1840,7 +1840,7 @@ void ModelFacesPanel::CopyFaceData()
     if (index == -1)
         return;
     auto const& currentName = NameChoice->GetString(index);
-    wxTextEntryDialog dlg(this, "Copy Face", "Enter name for copied face definition", currentName);
+    wxTextEntryDialog dlg(this, _("Copy Face"), _("Enter name for copied face definition"), currentName);
     if (dlg.ShowModal() == wxID_OK) {
         std::string n = Model::SafeModelName(dlg.GetValue().ToStdString(), true);
         if (!n.empty() && NameChoice->FindString(n) == wxNOT_FOUND) {
@@ -1863,7 +1863,7 @@ void ModelFacesPanel::RenameFace()
     if (index == -1)
         return;
     auto const& currentName = NameChoice->GetString(index);
-    wxTextEntryDialog dlg(this, "Rename Face", "Enter new name for face definition", currentName);
+    wxTextEntryDialog dlg(this, _("Rename Face"), _("Enter new name for face definition"), currentName);
     if (dlg.ShowModal() == wxID_OK) {
         std::string n = Model::SafeModelName(dlg.GetValue().ToStdString(), true);
         if (!n.empty() && NameChoice->FindString(n) == wxNOT_FOUND) {
@@ -2185,7 +2185,7 @@ void ModelFacesPanel::ShiftFaceNodes()
     long min = 0;
     long max = model->GetNodeCount();
 
-    wxNumberEntryDialog dlg(this, "Enter Increase/Decrease Value", "", "Increment/Decrement Value", 0, -(max - 1), max - 1);
+    wxNumberEntryDialog dlg(this, _("Enter Increase/Decrease Value"), "", "Increment/Decrement Value", 0, -(max - 1), max - 1);
     if (dlg.ShowModal() == wxID_OK) {
         auto scaleFactor = dlg.GetValue();
         if (scaleFactor != 0) {
@@ -2460,7 +2460,7 @@ void ModelFacesPanel::OnNodeRangeGridResize(wxSizeEvent& event)
 
 void ModelFacesPanel::ExportFacesToOtherModels()
 {
-    if (wxMessageBox("Are you sure you want to Export this model's Face definitions to other models?\nThis will override all the other model's existing faces and there is no way to undo it.", "Are you sure?", wxYES_NO | wxCENTER, this) == wxNO) {
+    if (wxMessageBox(_("Are you sure you want to Export this model's Face definitions to other models?\nThis will override all the other model's existing faces and there is no way to undo it."), _("Are you sure?"), wxYES_NO | wxCENTER, this) == wxNO) {
         return;
     }
 
@@ -2485,17 +2485,17 @@ void ModelFacesPanel::OnButtonMoreClick(wxCommandEvent& event)
     wxMenu mnu;
     if (NameChoice->GetCount() > 0)
     {
-        mnu.Append(FACES_DIALOG_COPY, "Copy");
-        mnu.Append(FACES_DIALOG_RENAME, "Rename");
-        mnu.Append(FACES_DIALOG_DELETE, "Delete");
+        mnu.Append(FACES_DIALOG_COPY, _("Copy"));
+        mnu.Append(FACES_DIALOG_RENAME, _("Rename"));
+        mnu.Append(FACES_DIALOG_DELETE, _("Delete"));
         mnu.AppendSeparator();
     }
-    mnu.Append(FACES_DIALOG_IMPORT_MODEL, "Import From Model");
-    mnu.Append(FACES_DIALOG_IMPORT_FILE, "Import From File");
-    mnu.Append(FACES_DIALOG_EXPORT_TOOTHERS, "Export Faces To Other Model(s)");
+    mnu.Append(FACES_DIALOG_IMPORT_MODEL, _("Import From Model"));
+    mnu.Append(FACES_DIALOG_IMPORT_FILE, _("Import From File"));
+    mnu.Append(FACES_DIALOG_EXPORT_TOOTHERS, _("Export Faces To Other Model(s)"));
     mnu.AppendSeparator();
-    mnu.Append(FACES_DIALOG_SHIFT, "Shift Nodes");
-    mnu.Append(FACES_DIALOG_REVERSE, "Reverse Nodes");
+    mnu.Append(FACES_DIALOG_SHIFT, _("Shift Nodes"));
+    mnu.Append(FACES_DIALOG_REVERSE, _("Reverse Nodes"));
 
     mnu.Bind(wxEVT_MENU, &ModelFacesPanel::OnAddBtnPopup, this);
     PopupMenu(&mnu);

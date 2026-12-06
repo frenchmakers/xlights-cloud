@@ -445,13 +445,13 @@ void HinksPixExportDialog::ControllerPopupMenu(wxContextMenuEvent& event) {
     wxStaticText* label = dynamic_cast<wxStaticText*>(event.GetEventObject());
     wxMenu mnu;
 
-    mnu.Append(ID_MNU_SETTIME, "Set Time");
-    mnu.Append(ID_MNU_SETMASTER, "Set Master");
-    mnu.Append(ID_MNU_SETREMOTE, "Set Remote");
+    mnu.Append(ID_MNU_SETTIME, _("Set Time"));
+    mnu.Append(ID_MNU_SETMASTER, _("Set Master"));
+    mnu.Append(ID_MNU_SETREMOTE, _("Set Remote"));
     mnu.AppendSeparator();
-    mnu.Append(ID_MNU_UPLOADSCHEDULE, "Upload Schedules");
-    mnu.Append(ID_MNU_UPLOADFIRM, "Upload Firmware");
-    mnu.Append(ID_MNU_UPLOADFILE, "Upload File");
+    mnu.Append(ID_MNU_UPLOADSCHEDULE, _("Upload Schedules"));
+    mnu.Append(ID_MNU_UPLOADFIRM, _("Upload Firmware"));
+    mnu.Append(ID_MNU_UPLOADFILE, _("Upload File"));
 
     mnu.Bind(wxEVT_COMMAND_MENU_SELECTED, [this, label](wxCommandEvent& e) {
         if (ID_MNU_SETTIME == e.GetId()) {
@@ -459,7 +459,7 @@ void HinksPixExportDialog::ControllerPopupMenu(wxContextMenuEvent& event) {
             auto contrl = std::find_if(m_hixControllers.begin(), m_hixControllers.end(), [&name](auto po) { return po->GetName() == name; });
             if (contrl != m_hixControllers.end()) {
                 wxProgressDialog prgs(
-                    "Connecting to HinksPix", "Connecting to HinksPix...", 100, this, wxPD_CAN_ABORT | wxPD_APP_MODAL | wxPD_AUTO_HIDE);
+                    _("Connecting to HinksPix"), _("Connecting to HinksPix..."), 100, this, wxPD_CAN_ABORT | wxPD_APP_MODAL | wxPD_AUTO_HIDE);
                 prgs.Show();
                 wxSafeYield();
                 std::unique_ptr<HinksPix> hixpix = std::make_unique<HinksPix>((*contrl)->GetIP(), (*contrl)->GetFPPProxy());
@@ -531,10 +531,10 @@ void HinksPixExportDialog::ControllerPopupMenu(wxContextMenuEvent& event) {
 
 void HinksPixExportDialog::ExtractFirmware(ControllerEthernet* controller) {
 
-    wxFileDialog file(this, "Select Firmware File", "", "", "Firmware Package (*.zip)|*.zip");
+    wxFileDialog file(this, _("Select Firmware File"), "", "", "Firmware Package (*.zip)|*.zip");
 
     if (file.ShowModal() == wxID_OK) {
-        wxProgressDialog prgs("Connecting to HinksPix", "Connecting to HinksPix", 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
+        wxProgressDialog prgs(_("Connecting to HinksPix"), _("Connecting to HinksPix"), 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
         prgs.Show();
 
         std::unique_ptr<HinksPix> hixpix = std::make_unique<HinksPix>(controller->GetIP(), controller->GetFPPProxy());
@@ -640,10 +640,10 @@ void HinksPixExportDialog::ExtractFirmware(ControllerEthernet* controller) {
 }
 
 void HinksPixExportDialog::UploadFile(ControllerEthernet* controller) {
-    wxFileDialog file(this, "Select File", "", "", "All Files (*.*)|*.*");
+    wxFileDialog file(this, _("Select File"), "", "", "All Files (*.*)|*.*");
 
     if (file.ShowModal() == wxID_OK) {
-        wxProgressDialog prgs("Connecting to HinksPix", "Connecting to HinksPix", 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
+        wxProgressDialog prgs(_("Connecting to HinksPix"), _("Connecting to HinksPix"), 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
         prgs.Show();
 
         std::unique_ptr<HinksPix> hixpix = std::make_unique<HinksPix>(controller->GetIP(), controller->GetFPPProxy());
@@ -673,7 +673,7 @@ void HinksPixExportDialog::UploadFile(ControllerEthernet* controller) {
 
 void HinksPixExportDialog::UploadSchedules(ControllerEthernet* controller) {
    
-    wxProgressDialog prgs("Connecting to HinksPix", "Connecting to HinksPix", 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
+    wxProgressDialog prgs(_("Connecting to HinksPix"), _("Connecting to HinksPix"), 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
     prgs.Show();
 
     std::unique_ptr<HinksPix> hixpix = std::make_unique<HinksPix>(controller->GetIP(), controller->GetFPPProxy());
@@ -854,7 +854,7 @@ void HinksPixExportDialog::OnPopupGrid(wxCommandEvent& event)
         wxArrayString days;
         std::transform(DAYS.begin(), DAYS.end(), std::back_inserter(days), [](auto const& s) { return s; });
 
-        wxMultiChoiceDialog dlg(this, "Select Days to Apply Changes", "Select Days", days);
+        wxMultiChoiceDialog dlg(this, _("Select Days to Apply Changes"), _("Select Days"), days);
         if (dlg.ShowModal() == wxID_OK) {
             wxArrayInt selections = dlg.GetSelections();
 
@@ -1185,19 +1185,19 @@ void HinksPixExportDialog::OnGridScheduleCellChanged(wxGridEvent& event)
 void HinksPixExportDialog::OnGridScheduleCellRightClick(wxGridEvent& event)
 {
     wxMenu mnu;
-    mnu.Append(ID_MNU_SETALL, "Set All");
-    mnu.Append(ID_MNU_SETALLPLAY, "Set All - PlayList");
-    mnu.Append(ID_MNU_SETALLDAYS, "Copy Row to Other Days");
+    mnu.Append(ID_MNU_SETALL, _("Set All"));
+    mnu.Append(ID_MNU_SETALLPLAY, _("Set All - PlayList"));
+    mnu.Append(ID_MNU_SETALLDAYS, _("Copy Row to Other Days"));
     mnu.Connect(wxEVT_MENU, (wxObjectEventFunction)&HinksPixExportDialog::OnPopupGrid, nullptr, this);
     PopupMenu(&mnu);
 }
 
 void HinksPixExportDialog::SequenceListPopup(wxListEvent& /*event*/) {
     wxMenu mnu;
-    mnu.Append(ID_MNU_SELECTALL, "Select All");
-    mnu.Append(ID_MNU_SELECTNONE, "Clear Selections");
-    mnu.Append(ID_MNU_SELECTHIGH, "Select Highlighted");
-    mnu.Append(ID_MNU_DESELECTHIGH, "Deselect Highlighted");
+    mnu.Append(ID_MNU_SELECTALL, _("Select All"));
+    mnu.Append(ID_MNU_SELECTNONE, _("Clear Selections"));
+    mnu.Append(ID_MNU_SELECTHIGH, _("Select Highlighted"));
+    mnu.Append(ID_MNU_DESELECTHIGH, _("Deselect Highlighted"));
     mnu.Connect(wxEVT_MENU, (wxObjectEventFunction)&HinksPixExportDialog::OnPopup, nullptr, this);
     PopupMenu(&mnu);
 }
@@ -1254,7 +1254,7 @@ void HinksPixExportDialog::OnButton_ExportClick(wxCommandEvent& /*event*/) {
     totalProgress += 2;
 
     wxProgressDialog prgs(
-        "Generating HinksPix Files", "Generating HinksPix Files", totalProgress, this, wxPD_CAN_ABORT | wxPD_APP_MODAL | wxPD_AUTO_HIDE);
+        _("Generating HinksPix Files"), _("Generating HinksPix Files"), totalProgress, this, wxPD_CAN_ABORT | wxPD_APP_MODAL | wxPD_AUTO_HIDE);
     prgs.Show();
 
     std::map<std::string, std::string> shortNames;
@@ -1409,7 +1409,7 @@ void HinksPixExportDialog::OnButton_ExportClick(wxCommandEvent& /*event*/) {
     if (error) {
         DisplayError("HinksPix File Generation Error\n" + errorMsg);
     } else {
-        wxMessageBox("HinksPix File Generation Complete");
+        wxMessageBox(_("HinksPix File Generation Complete"));
     }
 }
 
@@ -1430,7 +1430,7 @@ void HinksPixExportDialog::OnButtonUploadClick(wxCommandEvent& /*event*/) {
     //totalProgress += 2;
 
     wxProgressDialog prgs(
-        "Generating HinksPix Files", "Generating HinksPix Files", 100, this, wxPD_CAN_ABORT | wxPD_APP_MODAL | wxPD_AUTO_HIDE);
+        _("Generating HinksPix Files"), _("Generating HinksPix Files"), 100, this, wxPD_CAN_ABORT | wxPD_APP_MODAL | wxPD_AUTO_HIDE);
     prgs.Show();
 
     std::map<std::string, std::string> shortNames;
@@ -1606,7 +1606,7 @@ void HinksPixExportDialog::OnButtonUploadClick(wxCommandEvent& /*event*/) {
     if (error) {
         DisplayError("HinksPix File Generation Error\n" + errorMsg);
     } else {
-        wxMessageBox("HinksPix File Generation Complete");
+        wxMessageBox(_("HinksPix File Generation Complete"));
     }
 }
 
@@ -1634,7 +1634,7 @@ void HinksPixExportDialog::OnBitmapButtonMoveUpClick(wxCommandEvent& /*event*/) 
 
 void HinksPixExportDialog::OnButtonAddPlaylistClick(wxCommandEvent& event)
 {
-    wxTextEntryDialog dlg(this, "Playlist Name", "Enter Playlist Name", "MAIN");
+    wxTextEntryDialog dlg(this, _("Playlist Name"), _("Enter Playlist Name"), "MAIN");
     if (dlg.ShowModal() == wxID_OK) {
         wxString n = dlg.GetValue().Trim().Trim(false);
         if (n.IsEmpty()) {
@@ -1776,7 +1776,8 @@ bool HinksPixExportDialog::Create_HinksPix_HSEQ_File(std::string const& fseqFile
     spdlog::debug("HinksPix HSEQ Creation from {}", fseqFile);
 
     if (hix->GetControllerCaps() == nullptr) {
-        errorMsg = fmt::format("HinksPix controller '{}' has no model/variant selected that xLights recognizes. Select the HinksPix model in the controller settings.", hix->GetName());
+        errorMsg = wxString::Format(_("HinksPix controller '%s' has no model/variant selected that xLights recognizes. Select the HinksPix model in the controller settings."),
+                                    wxString::FromUTF8(hix->GetName())).utf8_string();
         spdlog::error(errorMsg);
         return false;
     }

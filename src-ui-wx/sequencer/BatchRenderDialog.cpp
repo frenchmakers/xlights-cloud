@@ -128,13 +128,13 @@ BatchRenderDialog::BatchRenderDialog(wxWindow* parent, OutputManager* outputMana
                                                 wxTL_CHECKBOX | wxTL_MULTIPLE, "ID_TREELISTVIEW_SEQUENCES");
     Connect(CheckListBox_Sequences->GetId(), wxEVT_TREELIST_ITEM_CHECKED, (wxObjectEventFunction)&BatchRenderDialog::OnSequenceListToggled);
     CheckListBox_Sequences->SetMinSize(wxSize(-1, 100));
-    CheckListBox_Sequences->AppendColumn("Sequence", wxCOL_WIDTH_AUTOSIZE,
+    CheckListBox_Sequences->AppendColumn(_("Sequence"), wxCOL_WIDTH_AUTOSIZE,
                                          wxALIGN_LEFT,
                                          wxCOL_RESIZABLE | wxCOL_SORTABLE);
-    CheckListBox_Sequences->AppendColumn("  Modified Date  ", wxCOL_WIDTH_AUTOSIZE,
+    CheckListBox_Sequences->AppendColumn(_("  Modified Date  "), wxCOL_WIDTH_AUTOSIZE,
                                          wxALIGN_CENTER,
                                          wxCOL_RESIZABLE | wxCOL_SORTABLE);
-    CheckListBox_Sequences->AppendColumn("Last Render Date", wxCOL_WIDTH_AUTOSIZE,
+    CheckListBox_Sequences->AppendColumn(_("Last Render Date"), wxCOL_WIDTH_AUTOSIZE,
                                          wxALIGN_LEFT,
                                          wxCOL_RESIZABLE | wxCOL_SORTABLE);
 
@@ -158,11 +158,11 @@ BatchRenderDialog::BatchRenderDialog(wxWindow* parent, OutputManager* outputMana
 void BatchRenderDialog::SequenceListPopup(wxTreeListEvent& event)
 {
     wxMenu mnu;
-    mnu.Append(ID_MNU_SELECTALL, "Select All");
-    mnu.Append(ID_MNU_SELECTNONE, "Select None");
-    mnu.Append(ID_MNU_SELECTHIGH, "Select Highlighted");
-    mnu.Append(ID_MNU_DESELECTHIGH, "Deselect Highlighted");
-    mnu.Append(ID_MNU_SELECTFPP, "Select From FPP Playlist");
+    mnu.Append(ID_MNU_SELECTALL, _("Select All"));
+    mnu.Append(ID_MNU_SELECTNONE, _("Select None"));
+    mnu.Append(ID_MNU_SELECTHIGH, _("Select Highlighted"));
+    mnu.Append(ID_MNU_DESELECTHIGH, _("Deselect Highlighted"));
+    mnu.Append(ID_MNU_SELECTFPP, _("Select From FPP Playlist"));
 
     mnu.Connect(wxEVT_MENU, (wxObjectEventFunction)&BatchRenderDialog::OnPopupCommand, nullptr, this);
     PopupMenu(&mnu);
@@ -596,7 +596,7 @@ void BatchRenderDialog::SelectFromFPPPlayList()
     std::transform(instances.begin(), instances.end(), std::back_inserter(itemList),
                    [](auto const& it) { return it->hostName + " " + it->ipAddress; });
 
-    wxSingleChoiceDialog dlg(this, "Select a FPP Device", "FPP", itemList);
+    wxSingleChoiceDialog dlg(this, _("Select a FPP Device"), "FPP", itemList);
 
     if (dlg.ShowModal() == wxID_OK) {
         int const index = dlg.GetSelection();
@@ -611,7 +611,7 @@ void BatchRenderDialog::SelectFromFPPPlayList()
                 std::transform(fpp->playlists.begin(), fpp->playlists.end(), std::back_inserter(wxplaylists),
                                [](auto const& it) { return it; });
 
-                wxSingleChoiceDialog dlg(this, "Select a FPP PlayList", "PlayList", wxplaylists);
+                wxSingleChoiceDialog dlg(this, _("Select a FPP PlayList"), _("PlayList"), wxplaylists);
 
                 if (dlg.ShowModal() == wxID_OK) {
                     auto const selected_playlist = dlg.GetStringSelection();

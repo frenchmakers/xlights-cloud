@@ -82,6 +82,7 @@
 #include "UtilFunctions.h"
 #include "shared/dialogs/CheckboxSelectDialog.h"
 #include "shared/utils/ExternalHooksUI.h"
+#include "shared/utils/TranslatedDockArt.h"
 #include "color/ColorManager.h"
 #include "utils/VectorMath.h"
 #include "utils/FloatChecks.h"
@@ -152,6 +153,8 @@ static constexpr int kListPaneMinHeight    = kPaneMinHeight + 50;
 static constexpr int kFloatingFrameMinHeight = 200; // minimum height for floating panel windows
 static constexpr int kListHeightFallback   = 200; // fallback half-height used when container is hidden
 static constexpr int kMinPaneWidth         = 150; // absolute floor for left-panel sash drag (px)
+// Kept in device-independent pixels: Windows lays windows out in physical pixels.
+static int Dip(int v) { return wxWindow::FromDIP(v, nullptr); }
 // Vertical sash minimum is enforced dynamically in LayoutAuiManager::OnMotion as 10% of
 // container height (floor kPaneMinHeight), so it scales with screen resolution.
 
@@ -165,7 +168,7 @@ static inline handles::Modifier ModsFromEvent(const wxKeyboardState& event) {
 // 18% of the splitter width (floor kMinPaneWidth) so it scales with screen resolution.
 
 // Custom AUI dock art to draw a modern, clean, subtle gripper instead of cluttered dots.
-class LayoutDockArt : public wxAuiDefaultDockArt {
+class LayoutDockArt : public TranslatedCaptionDockArt<> {
 public:
     void DrawGripper(wxDC& dc, wxWindow* window, const wxRect& rect, wxAuiPaneInfo& pane) override {
         // Draw background using the standard 3D face color
@@ -212,12 +215,12 @@ public:
     }
 
     wxAuiFloatingFrame* CreateFloatingFrame(wxWindow* parent, const wxAuiPaneInfo& p) override {
-        wxAuiFloatingFrame* frame = new wxAuiFloatingFrame(parent, this, p, wxID_ANY,
+        wxAuiFloatingFrame* frame = new TranslatedFloatingFrame(parent, this, p, wxID_ANY,
             wxRESIZE_BORDER | wxSYSTEM_MENU | wxCAPTION |
             wxFRAME_NO_TASKBAR | wxFRAME_FLOAT_ON_PARENT |
             wxCLIP_CHILDREN | wxCLOSE_BOX);
         // Prevent floating panels from being resized smaller than a usable area.
-        frame->SetMinClientSize(wxSize(300, kFloatingFrameMinHeight));
+        frame->SetMinClientSize(wxSize(Dip(300), Dip(kFloatingFrameMinHeight)));
         return frame;
     }
 
@@ -333,8 +336,8 @@ public:
                     // new_size = (event.m_y - m_horizResizeActionOffsetY) - m_horizResizeDockY
                     // Enforce new_size >= 10% of containerH and (containerH - new_size) >= 10%.
                     int containerH = GetManagedWindow()->GetClientSize().GetHeight();
-                    int paneMin = std::max(containerH * 10 / 100, kPaneMinHeight);
-                    int minY = paneMin + (kListPaneMinHeight - kPaneMinHeight) + m_horizResizeActionOffsetY + m_horizResizeDockY;
+                    int paneMin = std::max(containerH * 10 / 100, Dip(kPaneMinHeight));
+                    int minY = paneMin + (Dip(kListPaneMinHeight) - Dip(kPaneMinHeight)) + m_horizResizeActionOffsetY + m_horizResizeDockY;
                     int maxY = (containerH - paneMin) + m_horizResizeActionOffsetY + m_horizResizeDockY;
                     if (maxY < minY) maxY = minY; // degenerate: window too small for both minimums
                     event.m_y = std::clamp(event.m_y, minY, maxY);
@@ -359,8 +362,8 @@ public:
         // per-drag state, before it gets reset below.
         if (m_action == actionResize && m_horizResizeDockY >= 0 && m_horizResizeBothVisible) {
             int containerH = GetManagedWindow()->GetClientSize().GetHeight();
-            int paneMin = std::max(containerH * 10 / 100, kPaneMinHeight);
-            int minY = paneMin + (kListPaneMinHeight - kPaneMinHeight) + m_horizResizeActionOffsetY + m_horizResizeDockY;
+            int paneMin = std::max(containerH * 10 / 100, Dip(kPaneMinHeight));
+            int minY = paneMin + (Dip(kListPaneMinHeight) - Dip(kPaneMinHeight)) + m_horizResizeActionOffsetY + m_horizResizeDockY;
             int maxY = (containerH - paneMin) + m_horizResizeActionOffsetY + m_horizResizeDockY;
             if (maxY < minY) maxY = minY;
             event.m_y = std::clamp(event.m_y, minY, maxY);
@@ -379,9 +382,16 @@ public:
 
 };
 
-#define STARTCHANCOLNAME "Start Chan"
-#define ENDCHANCOLNAME "End Chan"
-#define CONTCONNCOLNAME "Ctrlr Conn"
+#define STARTCHANCOLNAME wxTRANSLATE("Start Chan")
+#define ENDCHANCOLNAME wxTRANSLATE("End Chan")
+#define CONTCONNCOLNAME wxTRANSLATE("Ctrlr Conn")
+
+// The model list column titles are shown translated, but saved in the column
+// order setting and compared in English.
+static wxString ModelColumnKey(const wxString& title)
+{
+    return ColumnTitleKey(title);
+}
 
 wxTreeListItem lastFoundItem = nullptr;
 
@@ -594,7 +604,7 @@ public:
     NewModelBitmapButton(wxWindow *parent, const wxImage &img, int iconSize, const std::string &type)
         : wxBitmapButton(parent, wxID_ANY, wxBitmapBundle()), modelType(type),
           originalImage(img), originalDisabled(img.ConvertToDisabled()), originalPressed(img.ConvertToDisabled(128)) {
-        SetToolTip("Create new " + type);
+        SetToolTip(wxString::Format(_("Create new %s"), type));
         UpdateIconSize(iconSize);
     }
     virtual ~NewModelBitmapButton() {}
@@ -792,6 +802,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
                                         wxPG_SPLITTER_AUTO_CENTER | // Automatically center splitter until user manually adjusts it
                                         // Default style
                                         wxPG_DEFAULT_STYLE);
+    propertyEditor->EnableLabelTranslation();
     propertyEditor->SetExtraStyle(wxWS_EX_PROCESS_IDLE | wxPG_EX_HELP_AS_TOOLTIPS);
     LayoutUtils::CreateImageList(m_imageList);
     _collabLockIcon = (int)m_imageList.size();
@@ -808,7 +819,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     wxBoxSizer* filterSizer = new wxBoxSizer(wxHORIZONTAL);
     ModelFilterCtrl = new wxSearchCtrl(new_panel, ID_TEXTCTRL_MODEL_FILTER,
         wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER);
-    ModelFilterCtrl->SetDescriptiveText("Filter models...");
+    ModelFilterCtrl->SetDescriptiveText(_("Filter models..."));
     ModelFilterCtrl->SetToolTip(wxFilterQuery::Hint());
     ModelFilterCtrl->ShowCancelButton(true);
     ModelFilterCtrl->Bind(wxEVT_TEXT_ENTER, &LayoutPanel::OnModelFilterTextChanged, this);
@@ -846,7 +857,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     wxBoxSizer* groupFilterSizer = new wxBoxSizer(wxHORIZONTAL);
     GroupFilterCtrl = new wxSearchCtrl(groups_panel_holder, ID_TEXTCTRL_GROUP_FILTER,
         wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER);
-    GroupFilterCtrl->SetDescriptiveText("Filter groups...");
+    GroupFilterCtrl->SetDescriptiveText(_("Filter groups..."));
     GroupFilterCtrl->SetToolTip(wxFilterQuery::Hint());
     GroupFilterCtrl->ShowCancelButton(true);
     GroupFilterCtrl->Bind(wxEVT_TEXT_ENTER, &LayoutPanel::OnGroupFilterTextChanged, this);
@@ -1035,8 +1046,8 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     layout_mgr = new_layout_mgr;
     new_layout_mgr->Bind(wxEVT_AUI_PANE_CLOSE, &LayoutPanel::OnLayoutPaneClose, this);
 
-    FirstPanel->SetMinSize(wxSize(0, kListPaneMinHeight));
-    int listHeight = (msp > 0) ? msp : kListHeightFallback;
+    FirstPanel->SetMinSize(wxSize(0, Dip(kListPaneMinHeight)));
+    int listHeight = (msp > 0) ? msp : Dip(kListHeightFallback);
     layout_mgr->AddPane(FirstPanel, wxAuiPaneInfo()
         .Name("ModelList")
         .Caption("")
@@ -1051,10 +1062,10 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
         .RightDockable(false)
         .Top().Layer(0).Row(0)
         .BestSize(-1, listHeight)
-        .FloatingSize(600, 1000)
-        .MinSize(300, kListPaneMinHeight));
+        .FloatingSize(Dip(600), Dip(1000))
+        .MinSize(Dip(300), Dip(kListPaneMinHeight)));
 
-    SettingsPaneContainer->SetMinSize(wxSize(0, kPaneMinHeight));
+    SettingsPaneContainer->SetMinSize(wxSize(0, Dip(kPaneMinHeight)));
     layout_mgr->AddPane(SettingsPaneContainer, wxAuiPaneInfo()
         .Name("ModelSettings")
         .Caption("Background Properties")
@@ -1066,8 +1077,8 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
         .LeftDockable(false)
         .RightDockable(false)
         .Center()
-        .FloatingSize(600, 1000)
-        .MinSize(0, kPaneMinHeight));
+        .FloatingSize(Dip(600), Dip(1000))
+        .MinSize(0, Dip(kPaneMinHeight)));
 
     wxString auiPerspective;
     config->Read("LayoutAUIPerspective2", &auiPerspective, wxEmptyString);
@@ -1075,9 +1086,9 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
         layout_mgr->LoadPerspective(auiPerspective);
     }
     // Always reapply settings that LoadPerspective overwrites via SafeSet()
-    layout_mgr->GetPane("ModelList").MinSize(300, kListPaneMinHeight).CaptionVisible(true).Caption("").GripperTop(true)
+    layout_mgr->GetPane("ModelList").MinSize(Dip(300), Dip(kListPaneMinHeight)).CaptionVisible(true).Caption("").GripperTop(true)
         .Floatable(true).CloseButton(false).TopDockable(true).BottomDockable(true).LeftDockable(false).RightDockable(false);
-    layout_mgr->GetPane("ModelSettings").MinSize(0, kPaneMinHeight).CaptionVisible(true).Caption("Background Properties")
+    layout_mgr->GetPane("ModelSettings").MinSize(0, Dip(kPaneMinHeight)).CaptionVisible(true).Caption("Background Properties")
         .Floatable(true).CloseButton(false).TopDockable(false).BottomDockable(false).LeftDockable(false).RightDockable(false);
     // Always start with the two main panels docked and visible regardless of
     // what was saved.  If the saved perspective had them floating or hidden
@@ -1099,7 +1110,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
 
     LabelDirectoriesFooter = new wxStaticText(layoutControlsBar, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, 0);
     ButtonOpenShowFolder = new wxBitmapButton(layoutControlsBar, wxID_ANY, wxArtProvider::GetBitmapBundle("wxART_FOLDER_OPEN", wxART_BUTTON));
-    ButtonOpenShowFolder->SetToolTip("Select Show Folder");
+    ButtonOpenShowFolder->SetToolTip(_("Select Show Folder"));
     ButtonOpenShowFolder->Bind(wxEVT_BUTTON, [this](wxCommandEvent& e) { xlights->OpenShowDirectoriesDialog(); });
     {
         wxBoxSizer* lcbSizer = new wxBoxSizer(wxHORIZONTAL);
@@ -1181,24 +1192,25 @@ wxTreeListCtrl* LayoutPanel::CreateTreeListCtrl(long style, wxPanel* panel, long
         colNames.push_back(CONTCONNCOLNAME);
     }
 
+    RegisterTranslatedColumnTitles({ STARTCHANCOLNAME, ENDCHANCOLNAME, CONTCONNCOLNAME });
     int i = 1;
     for (const auto& c : colNames) {
         if (c == STARTCHANCOLNAME) {
-            tree->AppendColumn(STARTCHANCOLNAME,
+            tree->AppendColumn(wxGetTranslation(STARTCHANCOLNAME),
                 tree->WidthFor(CHNUMWIDTH),
                 wxALIGN_LEFT,
                 wxCOL_RESIZABLE | wxCOL_SORTABLE | wxCOL_REORDERABLE);
             cols.startChan = i++;
         }
         else if (c == ENDCHANCOLNAME) {
-            tree->AppendColumn(ENDCHANCOLNAME,
+            tree->AppendColumn(wxGetTranslation(ENDCHANCOLNAME),
                 tree->WidthFor(CHNUMWIDTH),
                 wxALIGN_LEFT,
                 wxCOL_RESIZABLE | wxCOL_SORTABLE | wxCOL_REORDERABLE);
             cols.endChan = i++;
         }
         else if (c == CONTCONNCOLNAME) {
-            tree->AppendColumn(CONTCONNCOLNAME,
+            tree->AppendColumn(wxGetTranslation(CONTCONNCOLNAME),
                 wxCOL_WIDTH_AUTOSIZE,
                 wxALIGN_LEFT,
                 wxCOL_RESIZABLE | wxCOL_SORTABLE | wxCOL_REORDERABLE);
@@ -1231,7 +1243,7 @@ void LayoutPanel::Reset()
     ChoiceLayoutGroups->Append("Default");
     ChoiceLayoutGroups->Append("All Models");
     ChoiceLayoutGroups->Append("Unassigned");
-    ChoiceLayoutGroups->SetToolTip("Select a preview or model group to display in the Layout Preview window. Choose 'Default' for models assigned to the default preview, 'All Models' to show all models, or a specific group to filter displayed models.");
+    ChoiceLayoutGroups->SetToolTip(_("Select a preview or model group to display in the Layout Preview window. Choose 'Default' for models assigned to the default preview, 'All Models' to show all models, or a specific group to filter displayed models."));
     for (const auto& [name, grp] : xlights->LayoutGroups) {
         ChoiceLayoutGroups->Append(name);
     }
@@ -1289,7 +1301,7 @@ int LayoutPanel::GetColumnIndex(const std::string& name) const
 {
     for (size_t i = 0; i < TreeListViewModels->GetColumnCount(); i++) {
         auto col = TreeListViewModels->GetDataView()->GetColumn(i);
-        if (col->GetTitle() == name) return i;
+        if (ModelColumnKey(col->GetTitle()) == name) return i;
     }
     wxASSERT(false);
     return -1;
@@ -1321,7 +1333,7 @@ void LayoutPanel::SaveTreeListColumns(wxTreeListCtrl* tree, const std::string& c
                 else {
                     colOrder += " ";
                 }
-                colOrder += col->GetTitle() + ",";
+                colOrder += ModelColumnKey(col->GetTitle()) + ",";
             }
         }
     }
@@ -1388,7 +1400,7 @@ void LayoutPanel::UpdateDirectoriesFooter()
             label += "Base: (None)\n";
         }
     }
-    label += wxString::Format("Show: %s", show_dir);
+    label += wxString::Format(_("Show: %s"), show_dir);
 
     bool permanent = (xlights->_permanentShowFolder.empty() || xlights->_permanentShowFolder == xlights->CurrentDir.ToStdString());
     if (permanent) {
@@ -1970,14 +1982,14 @@ void LayoutPanel::ThawTreeListView(wxTreeListCtrl* tree, wxDataViewModel* intern
         tree->SetColumnWidth(1, wxCOL_WIDTH_AUTOSIZE);
         int width = tree->GetColumnWidth(1);
         if (width < 20) {
-            width = tree->WidthFor(STARTCHANCOLNAME);
+            width = tree->WidthFor(wxGetTranslation(STARTCHANCOLNAME));
         }
         tree->SetColumnWidth(1, width);
 
         tree->SetColumnWidth(2, wxCOL_WIDTH_AUTOSIZE);
         width = tree->GetColumnWidth(2);
         if (width < 20) {
-            width = tree->WidthFor(STARTCHANCOLNAME);
+            width = tree->WidthFor(wxGetTranslation(STARTCHANCOLNAME));
         }
         tree->SetColumnWidth(2, width);
     }
@@ -2014,7 +2026,7 @@ void LayoutPanel::ThawTreeListView(wxTreeListCtrl* tree, wxDataViewModel* intern
     {
         int w = tree->GetColumnWidth(3);
         if (w < 20) {
-            w = tree->WidthFor(CONTCONNCOLNAME);
+            w = tree->WidthFor(wxGetTranslation(CONTCONNCOLNAME));
         }
         if (w < 20) {
             w = 100;
@@ -2671,7 +2683,7 @@ void LayoutPanel::BulkEditControllerName()
         cn.push_back(it);
         i++;
     }
-    wxSingleChoiceDialog dlg(this, "Choose the controller name", "Controller Name", cn);
+    wxSingleChoiceDialog dlg(this, _("Choose the controller name"), _("Controller Name"), cn);
     dlg.SetSelection(sel);
     OptimiseDialogPosition(&dlg);
 
@@ -2707,7 +2719,7 @@ void LayoutPanel::BulkEditPixelSize() {
             size = std::max(model->GetPixelSize(), size);
         }
     }
-    wxNumberEntryDialog dlg(this, "Choose the pixel size",  "Pixel Size:", "Pixel Size", size, 1, 500);
+    wxNumberEntryDialog dlg(this, _("Choose the pixel size"),  "Pixel Size:", "Pixel Size", size, 1, 500);
     OptimiseDialogPosition(&dlg);
     if (dlg.ShowModal() == wxID_OK) {
         size = dlg.GetValue();
@@ -2839,12 +2851,12 @@ void LayoutPanel::BulkEditRotateAxis(char axis) {
         if (!unsupportedModels.empty()) {
             wxMessageBox(
                 wxString::Format(
-                    "None of the selected models support rotation on the %c axis.\n\n"
+                    _("None of the selected models support rotation on the %c axis.\n\n"
                     "Skipped:\n%s\n"
-                    "Arches/CandyCane/Icicles only support X; Lines/PolyLines derive orientation from their endpoints.",
+                    "Arches/CandyCane/Icicles only support X; Lines/PolyLines derive orientation from their endpoints."),
                     axis,
                     formatSkippedNames(unsupportedModels)),
-                "Bulk Edit Rotate", wxOK | wxICON_INFORMATION, this);
+                _("Bulk Edit Rotate"), wxOK | wxICON_INFORMATION, this);
         }
         return;
     }
@@ -2883,8 +2895,8 @@ void LayoutPanel::BulkEditRotateAxis(char axis) {
     // change without warning.
     if (angle < -180.0 || angle > 180.0) {
         wxMessageBox(
-            wxString::Format("Rotation angle must be between -180 and 180 degrees (got %g).", angle),
-            "Invalid rotation angle", wxOK | wxICON_WARNING, this);
+            wxString::Format(_("Rotation angle must be between -180 and 180 degrees (got %g)."), angle),
+            _("Invalid rotation angle"), wxOK | wxICON_WARNING, this);
         return;
     }
     float newAngle = static_cast<float>(angle);
@@ -3037,14 +3049,14 @@ void LayoutPanel::BulkEditRotateAxis(char axis) {
     if (!unsupportedModels.empty()) {
         wxMessageBox(
             wxString::Format(
-                "Rotated %zu of %zu selected models.\n\n"
+                _("Rotated %zu of %zu selected models.\n\n"
                 "Skipped because their model type does not support rotation on the %c axis:\n%s\n"
-                "Arches/CandyCane/Icicles only support X; Lines/PolyLines derive orientation from their endpoints.",
+                "Arches/CandyCane/Icicles only support X; Lines/PolyLines derive orientation from their endpoints."),
                 editableModels.size(),
                 editableModels.size() + unsupportedModels.size(),
                 axis,
                 formatSkippedNames(unsupportedModels)),
-            "Bulk Edit Rotate", wxOK | wxICON_INFORMATION, this);
+            _("Bulk Edit Rotate"), wxOK | wxICON_INFORMATION, this);
     }
 }
 
@@ -3610,7 +3622,7 @@ void LayoutPanel::BulkEditPixelStyle() {
 
     static const char *PIXEL_STYLES_VALUES[] = {"Square", "Smooth", "Solid Circle", "Blended Circle"};
     static wxArrayString PIXEL_STYLES(4, PIXEL_STYLES_VALUES);
-    wxSingleChoiceDialog dlg(this, "Choose the Pixel Style",  "Pixel Style", PIXEL_STYLES);
+    wxSingleChoiceDialog dlg(this, _("Choose the Pixel Style"),  _("Pixel Style"), PIXEL_STYLES);
     dlg.SetSelection(style);
     OptimiseDialogPosition(&dlg);
     if (dlg.ShowModal() == wxID_OK) {
@@ -3638,7 +3650,7 @@ void LayoutPanel::BulkEditTransparency() {
             trans = std::min(model->GetTransparency(), trans);
         }
     }
-    wxNumberEntryDialog dlg(this, "Choose the transparency",  "Transparency:", "Transparency", trans, 0, 100);
+    wxNumberEntryDialog dlg(this, _("Choose the transparency"),  "Transparency:", "Transparency", trans, 0, 100);
     OptimiseDialogPosition(&dlg);
     if (dlg.ShowModal() == wxID_OK) {
         trans = dlg.GetValue();
@@ -3665,7 +3677,7 @@ void LayoutPanel::BulkEditBlackTranparency() {
             trans = std::min(model->GetBlackTransparency(), trans);
         }
     }
-    wxNumberEntryDialog dlg(this, "Choose the black transparency",  "Black Transparency:", "Black Transparency", trans, 0, 100);
+    wxNumberEntryDialog dlg(this, _("Choose the black transparency"),  "Black Transparency:", "Black Transparency", trans, 0, 100);
     OptimiseDialogPosition(&dlg);
     if (dlg.ShowModal() == wxID_OK) {
         trans = dlg.GetValue();
@@ -3788,7 +3800,7 @@ void LayoutPanel::BulkEditControllerPreview()
         }
         j++;
     }
-    wxSingleChoiceDialog dlg(this, "Preview", "Preview", choices);
+    wxSingleChoiceDialog dlg(this, _("Preview"), _("Preview"), choices);
     dlg.SetSelection(sel);
     OptimiseDialogPosition(&dlg);
     if (dlg.ShowModal() == wxID_OK)
@@ -3815,7 +3827,7 @@ void LayoutPanel::BulkEditGroupControllerPreview() {
     wxArrayString choices;
     for (const auto& g : groupList) choices.push_back(g);
     int sel = 0;
-    wxSingleChoiceDialog dlg(this, "Preview", "Preview", choices);
+    wxSingleChoiceDialog dlg(this, _("Preview"), _("Preview"), choices);
     dlg.SetSelection(sel);
     OptimiseDialogPosition(&dlg);
     if (dlg.ShowModal() == wxID_OK) {
@@ -3831,7 +3843,7 @@ void LayoutPanel::BulkEditGroupControllerPreview() {
 
 void LayoutPanel::CreateModelGroupFromSelected()
 {
-    wxTextEntryDialog dlg(this, "Enter name for new group", "Enter name for new group");
+    wxTextEntryDialog dlg(this, _("Enter name for new group"), _("Enter name for new group"));
     OptimiseDialogPosition(&dlg);
     if (dlg.ShowModal() == wxID_OK) {
         wxString name = wxString(Model::SafeModelName(dlg.GetValue().ToStdString()));
@@ -3942,7 +3954,7 @@ void LayoutPanel::AddSelectedToExistingGroups() {
     // User has selected all available groups, let them know and bail
     if (choices.size() == 0) {
         std::string userMsg = "You have selected all available groups, there must be at least one group that is not selected and available to add selections to.";
-        wxMessageDialog msgDlg(this, userMsg, "No Available Groups To Add To", wxOK | wxCENTRE);
+        wxMessageDialog msgDlg(this, userMsg, _("No Available Groups To Add To"), wxOK | wxCENTRE);
         msgDlg.ShowModal();
         return;
     }
@@ -4458,7 +4470,7 @@ void LayoutPanel::SetupPropGrid(BaseObject *base_object) {
         if (dynamic_cast<SubModel*>(base_object) != nullptr) {
             p->ChangeFlag(wxPGFlags::ReadOnly, true);
             p->SetTextColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
-            p->SetHelpString("SubModel names cannot be changed here.");
+            p->SetHelpString(_("SubModel names cannot be changed here."));
         }
     } else {
         propertyEditor->Append(new wxStringProperty("Name", "ObjectName", base_object->name));
@@ -4533,7 +4545,7 @@ void LayoutPanel::SetupPropGrid(BaseObject *base_object) {
     }
 
     if (base_object->IsFromBase()) {
-        propertyEditor->SetToolTip("This model comes from the base folder and its properties cannot be edited.");
+        propertyEditor->SetToolTip(_("This model comes from the base folder and its properties cannot be edited."));
         auto it = propertyEditor->GetIterator(wxPG_ITERATE_ALL, nullptr);
         while (!it.AtEnd())
         {
@@ -4881,7 +4893,7 @@ int LayoutPanel::ModelListComparator::SortElementsFunction(wxTreeListCtrl* treel
 
     auto colobj = treelist->GetDataView()->GetColumn(sortColumn);
 
-    if (colobj->GetTitle() == STARTCHANCOLNAME) {
+    if (ModelColumnKey(colobj->GetTitle()) == STARTCHANCOLNAME) {
         int ia = data1->startingChannel;
         int ib = data2->startingChannel;
         if (ia > ib)
@@ -4890,7 +4902,7 @@ int LayoutPanel::ModelListComparator::SortElementsFunction(wxTreeListCtrl* treel
             return -1;
         return NumberAwareStringCompare(a->name, b->name);
     }
-    else if (colobj->GetTitle() == ENDCHANCOLNAME) {
+    else if (ModelColumnKey(colobj->GetTitle()) == ENDCHANCOLNAME) {
         int ia = data1->endingChannel;
         int ib = data2->endingChannel;
         if (ia > ib)
@@ -4899,7 +4911,7 @@ int LayoutPanel::ModelListComparator::SortElementsFunction(wxTreeListCtrl* treel
             return -1;
         return NumberAwareStringCompare(a->name, b->name);
     }
-    else if (colobj->GetTitle() == CONTCONNCOLNAME) {
+    else if (ModelColumnKey(colobj->GetTitle()) == CONTCONNCOLNAME) {
         int32_t sc;
         // group controllers first
         Output* oa = xlights->GetOutputManager()->GetOutput(data1->startingChannel, sc);
@@ -6587,7 +6599,7 @@ void LayoutPanel::FinalizeModel()
             wxProgressDialog* prog = nullptr;
             if (b->GetModelType() == "Download")
             {
-                prog = new wxProgressDialog("Model download", "Downloading models ...", 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
+                prog = new wxProgressDialog(_("Model download"), _("Downloading models ..."), 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
                 prog->Show();
                 prog->CenterOnParent();
             }
@@ -7947,14 +7959,14 @@ void LayoutPanel::AddSingleModelOptionsToBaseMenu(wxMenu &menu) {
             Model* model = dynamic_cast<Model*>(selectedBaseObject);
             int sel_seg = model->GetSelectedSegment();
             if( sel_seg != -1 ) {
-                menu.Append(ID_PREVIEW_MODEL_SET_SEGMENTS,"Enter Segment Size");
+                menu.Append(ID_PREVIEW_MODEL_SET_SEGMENTS,_("Enter Segment Size"));
                 if( !model->HasCurve(sel_seg) ) {
-                    menu.Append(ID_PREVIEW_MODEL_ADDPOINT,"Add Point");
+                    menu.Append(ID_PREVIEW_MODEL_ADDPOINT,_("Add Point"));
                     if( model->SupportsCurves() ) {
-                        menu.Append(ID_PREVIEW_MODEL_ADDCURVE,"Define Curve");
+                        menu.Append(ID_PREVIEW_MODEL_ADDCURVE,_("Define Curve"));
                     }
                 } else {
-                    menu.Append(ID_PREVIEW_MODEL_DELCURVE,"Remove Curve");
+                    menu.Append(ID_PREVIEW_MODEL_DELCURVE,_("Remove Curve"));
                 }
                 need_sep = true;
             }
@@ -7964,7 +7976,7 @@ void LayoutPanel::AddSingleModelOptionsToBaseMenu(wxMenu &menu) {
             auto selectedId = model->GetSelectedHandleId();
             if (selectedId && selectedId->role == handles::Role::Vertex &&
                 model->GetNumHandles() > 2) {
-                menu.Append(ID_PREVIEW_MODEL_DELETEPOINT, "Delete Point");
+                menu.Append(ID_PREVIEW_MODEL_DELETEPOINT, _("Delete Point"));
                 need_sep = true;
             }
         }
@@ -7973,10 +7985,10 @@ void LayoutPanel::AddSingleModelOptionsToBaseMenu(wxMenu &menu) {
         }
         if( editing_models && (selectedBaseObject->GetDisplayAs() == DisplayAsType::Matrix ))
         {
-            menu.Append(ID_PREVIEW_MODEL_ASPECTRATIO,"Correct Aspect Ratio");
+            menu.Append(ID_PREVIEW_MODEL_ASPECTRATIO,_("Correct Aspect Ratio"));
         }
         if (is_3d && selectedObjectCnt == 1) {
-            menu.Append(ID_PREVIEW_ALIGN_GROUND, "Align With Ground");
+            menu.Append(ID_PREVIEW_ALIGN_GROUND, _("Align With Ground"));
         }
     }
     if (editing_models)
@@ -7999,142 +8011,142 @@ void LayoutPanel::AddSingleModelOptionsToBaseMenu(wxMenu &menu) {
                 anySelectedModelFromBase = true;
         }
 
-        auto lm = menu.Append(ID_PREVIEW_MODEL_LOCK, "Lock");
+        auto lm = menu.Append(ID_PREVIEW_MODEL_LOCK, _("Lock"));
         lm->Enable(anySelectedModelUnlocked && !allSelectedModelsFromBase);
-        auto um = menu.Append(ID_PREVIEW_MODEL_UNLOCK, "Unlock");
+        auto um = menu.Append(ID_PREVIEW_MODEL_UNLOCK, _("Unlock"));
         um->Enable(anySelectedModelLocked && !allSelectedModelsFromBase);
-        auto ul = menu.Append(ID_PREVIEW_MODEL_UNLINKFROMBASE, "Unlink from base show folder");
+        auto ul = menu.Append(ID_PREVIEW_MODEL_UNLINKFROMBASE, _("Unlink from base show folder"));
         ul->Enable(anySelectedModelFromBase);
         if (!xlights->GetOutputManager()->GetBaseShowDir().empty()) {
-            menu.Append(ID_PREVIEW_MODEL_PROMOTETOBASE, "Promote to Base Show Folder")->Enable(xlights->CanPromoteToBaseShowFolder() && !allSelectedModelsFromBase);
+            menu.Append(ID_PREVIEW_MODEL_PROMOTETOBASE, _("Promote to Base Show Folder"))->Enable(xlights->CanPromoteToBaseShowFolder() && !allSelectedModelsFromBase);
         }
         
         Model* model = dynamic_cast<Model*>(selectedBaseObject);
         if (model != nullptr && model->GetDisplayAs() != DisplayAsType::ModelGroup && model->GetDisplayAs() != DisplayAsType::SubModel) {
-            menu.Append(ID_PREVIEW_MODEL_NODELAYOUT, "Node Layout");
+            menu.Append(ID_PREVIEW_MODEL_NODELAYOUT, _("Node Layout"));
         }
         if (model->SupportsWiringView()) {
-            menu.Append(ID_PREVIEW_MODEL_WIRINGVIEW, "Wiring View");
+            menu.Append(ID_PREVIEW_MODEL_WIRINGVIEW, _("Wiring View"));
         }
         if (model != nullptr && !xlights->GetOutputManager()->GetControllers().empty()) {
-            menu.Append(ID_PREVIEW_MODEL_WIRETOCLOSESTCONTROLLER, "Wire to Closest Controller with Open Port");
+            menu.Append(ID_PREVIEW_MODEL_WIRETOCLOSESTCONTROLLER, _("Wire to Closest Controller with Open Port"));
         }
         menu.AppendSeparator();
         if (model->SupportsExportAsCustom())
         {
-            menu.Append(ID_PREVIEW_MODEL_EXPORTASCUSTOM, "Export as Custom xLights Model");
+            menu.Append(ID_PREVIEW_MODEL_EXPORTASCUSTOM, _("Export as Custom xLights Model"));
         }
         if (model->SupportsExportAsCustom3D()) {
-            menu.Append(ID_PREVIEW_MODEL_EXPORTASCUSTOM3D, "Export as 3D Custom xLights Model");
+            menu.Append(ID_PREVIEW_MODEL_EXPORTASCUSTOM3D, _("Export as 3D Custom xLights Model"));
         }
-        menu.Append(ID_PREVIEW_MODEL_EXPORTXLIGHTSMODEL, "Export xLights Model");
+        menu.Append(ID_PREVIEW_MODEL_EXPORTXLIGHTSMODEL, _("Export xLights Model"));
 #ifdef _DEBUG
-        menu.Append(ID_PREVIEW_MODEL_CAD_EXPORT, "Export As DXF/STL/VRML");
+        menu.Append(ID_PREVIEW_MODEL_CAD_EXPORT, _("Export As DXF/STL/VRML"));
 #endif
-        menu.Append(ID_PREVIEW_EXPORT_FACESSTATESSUBMODELS, "Export Faces/States/SubModels");
+        menu.Append(ID_PREVIEW_EXPORT_FACESSTATESSUBMODELS, _("Export Faces/States/SubModels"));
         menu.AppendSeparator();
         for (const auto& it : xlights->AllModels) {
             if (it.second->GetDisplayAs() == DisplayAsType::ModelGroup) {
-                menu.Append(ID_MNU_ADD_TO_EXISTING_GROUPS, "Add to Existing Groups");
+                menu.Append(ID_MNU_ADD_TO_EXISTING_GROUPS, _("Add to Existing Groups"));
                 break;
             }
         }
         if (selectedTreeModels.size() == 1) {
-            menu.Append(ID_MNU_REMOVE_FROM_EXISTING_GROUPS, "Remove from Existing Groups");
+            menu.Append(ID_MNU_REMOVE_FROM_EXISTING_GROUPS, _("Remove from Existing Groups"));
         }
-        menu.Append(ID_PREVIEW_MODEL_CREATEGROUP, "Create Group");
+        menu.Append(ID_PREVIEW_MODEL_CREATEGROUP, _("Create Group"));
         menu.AppendSeparator();
-        menu.Append(ID_PREVIEW_FLIP_HORIZONTAL, "Flip Horizontal")->Enable(!selectedBaseObject->IsFromBase());
-        menu.Append(ID_PREVIEW_FLIP_VERTICAL, "Flip Vertical")->Enable(!selectedBaseObject->IsFromBase());
+        menu.Append(ID_PREVIEW_FLIP_HORIZONTAL, _("Flip Horizontal"))->Enable(!selectedBaseObject->IsFromBase());
+        menu.Append(ID_PREVIEW_FLIP_VERTICAL, _("Flip Vertical"))->Enable(!selectedBaseObject->IsFromBase());
         if (model->SupportsSwapStartEnd()) {
-            menu.Append(ID_PREVIEW_SWAP_START_END, "Swap Start/End")->Enable(!selectedBaseObject->IsFromBase() && !selectedBaseObject->IsLocked());
+            menu.Append(ID_PREVIEW_SWAP_START_END, _("Swap Start/End"))->Enable(!selectedBaseObject->IsFromBase() && !selectedBaseObject->IsLocked());
         }
 
         if ((selectedObjectCnt == 1) && (modelPreview->GetModels().size() > 1) && !selectedBaseObject->IsFromBase()) {
-            menu.Append(ID_PREVIEW_REPLACEMODEL, "Replace Model(s) With This Model...");
+            menu.Append(ID_PREVIEW_REPLACEMODEL, _("Replace Model(s) With This Model..."));
         }
     }
 }
 
 void LayoutPanel::AddBulkEditOptionsToMenu(wxMenu* mnuBulkEdit) {
-    mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_SETACTIVE, "Active");
-    mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_SETINACTIVE, "Inactive");
+    mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_SETACTIVE, _("Active"));
+    mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_SETINACTIVE, _("Inactive"));
     if (editing_models) {
         if (xlights->GetOutputManager()->GetAutoLayoutControllerNames().size() > 0)
         {
-            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERNAME, "Controller Name");
+            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERNAME, _("Controller Name"));
         }
-        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_TAGCOLOUR, "Tag Color");
-        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_PIXELSIZE, "Pixel Size");
-        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_PIXELSTYLE, "Pixel Style");
-        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_TRANSPARENCY, "Transparency");
-        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_BLACKTRANSPARENCY, "Black Transparency");
-        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_SHADOWMODELFOR, "Shadow Model For");
+        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_TAGCOLOUR, _("Tag Color"));
+        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_PIXELSIZE, _("Pixel Size"));
+        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_PIXELSTYLE, _("Pixel Style"));
+        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_TRANSPARENCY, _("Transparency"));
+        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_BLACKTRANSPARENCY, _("Black Transparency"));
+        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_SHADOWMODELFOR, _("Shadow Model For"));
         if (IsAllSelectedModelsSameDisplayType()) {
-            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_MODELPROPERTIES, "Edit Properties...");
+            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_MODELPROPERTIES, _("Edit Properties..."));
         }
 
         mnuBulkEdit->AppendSeparator();
-        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_ROTATEX, "Rotate X");
-        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_ROTATEY, "Rotate Y");
-        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_ROTATEZ, "Rotate Z");
+        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_ROTATEX, _("Rotate X"));
+        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_ROTATEY, _("Rotate Y"));
+        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_ROTATEZ, _("Rotate Z"));
 
         mnuBulkEdit->AppendSeparator();
-        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERCONNECTION, "Controller Port");
-        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERCONNECTIONINCREMENT, "Controller Port and Increment");
-        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERPROTOCOL, "Controller Protocol");
+        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERCONNECTION, _("Controller Port"));
+        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERCONNECTIONINCREMENT, _("Controller Port and Increment"));
+        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERPROTOCOL, _("Controller Protocol"));
         if (IsAllSelectedModelsArePixelProtocol())
         {
-            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_SMARTREMOTE, "Controller Smart Remote");
-            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_SMARTREMOTETYPE, "Controller Smart Remote Type");
-            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERDIRECTION, "Controller Direction");
-            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERBRIGHTNESS, "Controller Brightness");
-            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERGAMMA, "Controller Gamma");
-            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERCOLOURORDER, "Controller Colour Order");
-            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERSTARTNULLNODES, "Controller Start Null Nodes");
-            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERENDNULLNODES, "Controller End Null Nodes");
-            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERGROUPCOUNT, "Controller Group Count");
+            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_SMARTREMOTE, _("Controller Smart Remote"));
+            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_SMARTREMOTETYPE, _("Controller Smart Remote Type"));
+            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERDIRECTION, _("Controller Direction"));
+            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERBRIGHTNESS, _("Controller Brightness"));
+            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERGAMMA, _("Controller Gamma"));
+            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERCOLOURORDER, _("Controller Colour Order"));
+            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERSTARTNULLNODES, _("Controller Start Null Nodes"));
+            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERENDNULLNODES, _("Controller End Null Nodes"));
+            mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_CONTROLLERGROUPCOUNT, _("Controller Group Count"));
             mnuBulkEdit->AppendSeparator();
         }
     }
-    mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_PREVIEW, "Preview");
+    mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_PREVIEW, _("Preview"));
     if (editing_models) {
-        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_DIMMINGCURVES, "Dimming Curves");
+        mnuBulkEdit->Append(ID_PREVIEW_BULKEDIT_DIMMINGCURVES, _("Dimming Curves"));
     }
 }
 
 void LayoutPanel::AddAlignOptionsToMenu(wxMenu* mnuAlign) {
-    mnuAlign->Append(ID_PREVIEW_ALIGN_TOP,"Top");
-    mnuAlign->Append(ID_PREVIEW_ALIGN_BOTTOM,"Bottom");
-    mnuAlign->Append(ID_PREVIEW_ALIGN_LEFT,"Left");
-    mnuAlign->Append(ID_PREVIEW_ALIGN_RIGHT, "Right");
+    mnuAlign->Append(ID_PREVIEW_ALIGN_TOP,_("Top"));
+    mnuAlign->Append(ID_PREVIEW_ALIGN_BOTTOM,_("Bottom"));
+    mnuAlign->Append(ID_PREVIEW_ALIGN_LEFT,_("Left"));
+    mnuAlign->Append(ID_PREVIEW_ALIGN_RIGHT, _("Right"));
     if (is_3d) {
-        mnuAlign->Append(ID_PREVIEW_ALIGN_FRONT, "Front");
-        mnuAlign->Append(ID_PREVIEW_ALIGN_BACK, "Back");
-        mnuAlign->Append(ID_PREVIEW_ALIGN_GROUND, "With Ground");
+        mnuAlign->Append(ID_PREVIEW_ALIGN_FRONT, _("Front"));
+        mnuAlign->Append(ID_PREVIEW_ALIGN_BACK, _("Back"));
+        mnuAlign->Append(ID_PREVIEW_ALIGN_GROUND, _("With Ground"));
     }
-    mnuAlign->Append(ID_PREVIEW_ALIGN_H_CENTER,"Horizontal Center");
-    mnuAlign->Append(ID_PREVIEW_ALIGN_V_CENTER,"Vertical Center");
+    mnuAlign->Append(ID_PREVIEW_ALIGN_H_CENTER,_("Horizontal Center"));
+    mnuAlign->Append(ID_PREVIEW_ALIGN_V_CENTER,_("Vertical Center"));
     if (is_3d) {
-        mnuAlign->Append(ID_PREVIEW_ALIGN_D_CENTER, "Depth Center");
+        mnuAlign->Append(ID_PREVIEW_ALIGN_D_CENTER, _("Depth Center"));
     }
 }
 
 void LayoutPanel::AddDistributeOptionsToMenu(wxMenu* mnuDistribute) {
-    mnuDistribute->Append(ID_PREVIEW_H_DISTRIBUTE,"Horizontal");
-    mnuDistribute->Append(ID_PREVIEW_V_DISTRIBUTE,"Vertical");
+    mnuDistribute->Append(ID_PREVIEW_H_DISTRIBUTE,_("Horizontal"));
+    mnuDistribute->Append(ID_PREVIEW_V_DISTRIBUTE,_("Vertical"));
     if (is_3d) {
-        mnuDistribute->Append(ID_PREVIEW_D_DISTRIBUTE, "Depth");
+        mnuDistribute->Append(ID_PREVIEW_D_DISTRIBUTE, _("Depth"));
     }
 }
 
 void LayoutPanel::AddResizeOptionsToMenu(wxMenu* mnuResize) {
-    mnuResize->Append(ID_PREVIEW_RESIZE_SAMEWIDTH, "Match Width");
-    mnuResize->Append(ID_PREVIEW_RESIZE_SAMEHEIGHT, "Match Height");
+    mnuResize->Append(ID_PREVIEW_RESIZE_SAMEWIDTH, _("Match Width"));
+    mnuResize->Append(ID_PREVIEW_RESIZE_SAMEHEIGHT, _("Match Height"));
     if (is_3d) {
-        mnuResize->Append(ID_PREVIEW_RESIZE_SAMEDEPTH, "Match Depth");
+        mnuResize->Append(ID_PREVIEW_RESIZE_SAMEDEPTH, _("Match Depth"));
     }
-    mnuResize->Append(ID_PREVIEW_RESIZE_SAMESIZE, "Match Size");
+    mnuResize->Append(ID_PREVIEW_RESIZE_SAMESIZE, _("Match Size"));
 }
 
 void LayoutPanel::OnPreviewRightDown(wxMouseEvent& event)
@@ -8162,10 +8174,10 @@ void LayoutPanel::OnPreviewRightDown(wxMouseEvent& event)
         AddResizeOptionsToMenu(mnuResize);
         mnuResize->Connect(wxEVT_MENU, (wxObjectEventFunction)&LayoutPanel::OnPreviewModelPopup, nullptr, this);
 
-        mnu.Append(ID_PREVIEW_BULKEDIT, "Bulk Edit", mnuBulkEdit, "");
-        mnu.Append(ID_PREVIEW_ALIGN, "Align", mnuAlign, "");
-        mnu.Append(ID_PREVIEW_DISTRIBUTE, "Distribute", mnuDistribute, "");
-        mnu.Append(ID_PREVIEW_RESIZE, "Resize", mnuResize, "");
+        mnu.Append(ID_PREVIEW_BULKEDIT, _("Bulk Edit"), mnuBulkEdit, "");
+        mnu.Append(ID_PREVIEW_ALIGN, _("Align"), mnuAlign, "");
+        mnu.Append(ID_PREVIEW_DISTRIBUTE, _("Distribute"), mnuDistribute, "");
+        mnu.Append(ID_PREVIEW_RESIZE, _("Resize"), mnuResize, "");
         mnu.AppendSeparator();
     }
     if (!is_3d && selectedTreeGroups.size() == 1 && selectedTreeModels.size() == 0 && selectedTreeSubModels.size() == 0) {
@@ -8190,8 +8202,8 @@ void LayoutPanel::OnPreviewRightDown(wxMouseEvent& event)
         if (selectedObjectCnt > 0) {
             mnu.AppendSeparator();
         }
-        mnu.Append(ID_PREVIEW_DELETE_ACTIVE,"Delete this Preview");
-        mnu.Append(ID_PREVIEW_RENAME_ACTIVE, "Rename this Preview");
+        mnu.Append(ID_PREVIEW_DELETE_ACTIVE,_("Delete this Preview"));
+        mnu.Append(ID_PREVIEW_RENAME_ACTIVE, _("Rename this Preview"));
     }
 
     mnu.Append(ID_PREVIEW_SAVE_LAYOUT_IMAGE, _("Save Layout Image"));
@@ -8202,7 +8214,7 @@ void LayoutPanel::OnPreviewRightDown(wxMouseEvent& event)
 
     // ViewPoint menus
     mnu.AppendSeparator();
-    mnu.Append(ID_PREVIEW_RESET, "Reset");
+    mnu.Append(ID_PREVIEW_RESET, _("Reset"));
     mnu.Append(ID_PREVIEW_VIEWPOINT_DEFAULT, _("Set Current ViewPoint as Default"));
     mnu.Append(ID_PREVIEW_VIEWPOINT_DEFAULT_RESTORE, _("Restore Default ViewPoint"));
     mnu.AppendSeparator();
@@ -8214,7 +8226,7 @@ void LayoutPanel::OnPreviewRightDown(wxMouseEvent& event)
             {
                 mnuViewPoint->Append(ID_PREVIEW_CAMERA_LOAD_BASE + i, xlights->viewpoint_mgr.GetCamera3D(i)->GetName());
             }
-            mnu.Append(ID_PREVIEW_VIEWPOINT3D, "Load ViewPoint", mnuViewPoint, "");
+            mnu.Append(ID_PREVIEW_VIEWPOINT3D, _("Load ViewPoint"), mnuViewPoint, "");
             mnuViewPoint->Connect(wxEVT_MENU, (wxObjectEventFunction)&LayoutPanel::OnPreviewModelPopup, nullptr, this);
 
             mnuViewPoint = new wxMenu();
@@ -8222,7 +8234,7 @@ void LayoutPanel::OnPreviewRightDown(wxMouseEvent& event)
             {
                 mnuViewPoint->Append(ID_PREVIEW_CAMERA_DELETE_BASE + i, xlights->viewpoint_mgr.GetCamera3D(i)->GetName());
             }
-            mnu.Append(ID_PREVIEW_DELETEVIEWPOINT3D, "Delete ViewPoint", mnuViewPoint, "");
+            mnu.Append(ID_PREVIEW_DELETEVIEWPOINT3D, _("Delete ViewPoint"), mnuViewPoint, "");
             mnuViewPoint->Connect(wxEVT_MENU, (wxObjectEventFunction)&LayoutPanel::OnPreviewModelPopup, nullptr, this);
         }
     }
@@ -8233,7 +8245,7 @@ void LayoutPanel::OnPreviewRightDown(wxMouseEvent& event)
             {
                 mnuViewPoint->Append(ID_PREVIEW_CAMERA_LOAD_BASE + i, xlights->viewpoint_mgr.GetCamera2D(i)->GetName());
             }
-            mnu.Append(ID_PREVIEW_VIEWPOINT2D, "Load ViewPoint", mnuViewPoint, "");
+            mnu.Append(ID_PREVIEW_VIEWPOINT2D, _("Load ViewPoint"), mnuViewPoint, "");
             mnuViewPoint->Connect(wxEVT_MENU, (wxObjectEventFunction)&LayoutPanel::OnPreviewModelPopup, nullptr, this);
 
             mnuViewPoint = new wxMenu();
@@ -8241,7 +8253,7 @@ void LayoutPanel::OnPreviewRightDown(wxMouseEvent& event)
             {
                 mnuViewPoint->Append(ID_PREVIEW_CAMERA_DELETE_BASE + i, xlights->viewpoint_mgr.GetCamera2D(i)->GetName());
             }
-            mnu.Append(ID_PREVIEW_DELETEVIEWPOINT2D, "Delete ViewPoint", mnuViewPoint, "");
+            mnu.Append(ID_PREVIEW_DELETEVIEWPOINT2D, _("Delete ViewPoint"), mnuViewPoint, "");
             mnuViewPoint->Connect(wxEVT_MENU, (wxObjectEventFunction)&LayoutPanel::OnPreviewModelPopup, nullptr, this);
         }
     }
@@ -8635,7 +8647,7 @@ void LayoutPanel::OnPreviewModelPopup(wxCommandEvent& event)
             return;
         int seg = md->GetSelectedSegment();
         CreateUndoPoint("SingleModel", md->name, std::to_string(seg + 0x2000));
-        wxTextEntryDialog dlg(this, "Enter New Segment Size:");
+        wxTextEntryDialog dlg(this, _("Enter New Segment Size:"));
         OptimiseDialogPosition(&dlg);
         if (dlg.ShowModal() == wxID_OK) {
             int size = (int)std::strtol(dlg.GetValue().ToStdString().c_str(), nullptr, 10);
@@ -8681,7 +8693,7 @@ void LayoutPanel::OnPreviewModelPopup(wxCommandEvent& event)
         } else if (deleteIdx >= 0 && deleteIdx < xlights->viewpoint_mgr.GetNum3DCameras()) {
             std::string viewpointName = xlights->viewpoint_mgr.GetCamera3D(deleteIdx)->GetName();
             wxString message = wxString::Format("Are you sure you want to delete the 3D viewpoint '%s'?\n\nThis action cannot be undone.", viewpointName);
-            if (wxMessageBox(message, "Confirm Delete Viewpoint", wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) == wxYES) {
+            if (wxMessageBox(message, _("Confirm Delete Viewpoint"), wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) == wxYES) {
                 xlights->viewpoint_mgr.DeleteCamera3D(deleteIdx);
             }
         }
@@ -8694,7 +8706,7 @@ void LayoutPanel::OnPreviewModelPopup(wxCommandEvent& event)
         } else if (deleteIdx >= 0 && deleteIdx < xlights->viewpoint_mgr.GetNum2DCameras()) {
             std::string viewpointName = xlights->viewpoint_mgr.GetCamera2D(deleteIdx)->GetName();
             wxString message = wxString::Format("Are you sure you want to delete the 2D viewpoint '%s'?\n\nThis action cannot be undone.", viewpointName);
-            if (wxMessageBox(message, "Confirm Delete Viewpoint", wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) == wxYES) {
+            if (wxMessageBox(message, _("Confirm Delete Viewpoint"), wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) == wxYES) {
                 xlights->viewpoint_mgr.DeleteCamera2D(deleteIdx);
             }
         }
@@ -8994,9 +9006,9 @@ void LayoutPanel::ExportModelAsCAD()
         ObtainAccessToURL(ToStdString(filename), true);
         wxFileName file(filename);
         if (ModelToCAD::ExportCAD(md, filename, file.GetExt())) {
-            xlights->SetStatusText(wxString::Format("Exported '%s' Successfully", filename));
+            xlights->SetStatusText(wxString::Format(_("Exported '%s' Successfully"), filename));
         } else {
-            xlights->SetStatusText(wxString::Format("Export Failed '%s'", filename));
+            xlights->SetStatusText(wxString::Format(_("Export Failed '%s'"), filename));
         }
     }
 }
@@ -9007,9 +9019,9 @@ void LayoutPanel::ExportLayoutDXF()
     if (filename != "") {
         ObtainAccessToURL(ToStdString(filename), true);
         if (ModelToCAD::ExportCAD(&xlights->AllModels, filename, "dxf", currentLayoutGroup)) {
-            xlights->SetStatusText(wxString::Format("Exported '%s' Successfully", filename));
+            xlights->SetStatusText(wxString::Format(_("Exported '%s' Successfully"), filename));
         } else {
-            xlights->SetStatusText(wxString::Format("Export Failed '%s'", filename));
+            xlights->SetStatusText(wxString::Format(_("Export Failed '%s'"), filename));
         }
     }
 }
@@ -9019,7 +9031,7 @@ void LayoutPanel::ExportFacesStatesSubModels() {
     if (selectedModel == nullptr || selectedModel->GetDisplayAs() == DisplayAsType::ModelGroup || selectedModel->GetDisplayAs() == DisplayAsType::SubModel)
         return;
 
-    if (wxMessageBox("Are you sure you want to Export this model's Face/States/SubModels definitions to other models?\nThis will override all the other model's existing properties and there is no way to undo it.","Are you sure?", wxYES_NO | wxCENTER, this) == wxNO) {
+    if (wxMessageBox(_("Are you sure you want to Export this model's Face/States/SubModels definitions to other models?\nThis will override all the other model's existing properties and there is no way to undo it."),_("Are you sure?"), wxYES_NO | wxCENTER, this) == wxNO) {
         return;
     }
     wxArrayString choices;
@@ -10834,7 +10846,7 @@ void LayoutPanel::DeleteSelectedModels()
 
             if (!allDeleted) {
                 wxBell();
-                wxMessageBox("One or more models cannot be deleted. They may have effects on them.", "Delete failed", 5L, this);
+                wxMessageBox(_("One or more models cannot be deleted. They may have effects on them."), _("Delete failed"), 5L, this);
             }
 
             selectedBaseObject = nullptr;
@@ -10957,8 +10969,8 @@ void LayoutPanel::ReplaceModel()
         }
     }
     if (candidates.empty()) {
-        wxMessageBox("There are no other models in the layout to replace.",
-                     "Replace Model", wxOK | wxICON_INFORMATION, this);
+        wxMessageBox(_("There are no other models in the layout to replace."),
+                     _("Replace Model"), wxOK | wxICON_INFORMATION, this);
         return;
     }
     std::sort(candidates.begin(), candidates.end());
@@ -11003,8 +11015,8 @@ void LayoutPanel::ReplaceModel()
     CopyPasteBaseObject sourceXml;
     sourceXml.SetBaseObject(sourceModel);
     if (!sourceXml.IsOk()) {
-        wxMessageBox("Failed to serialize the source model; aborting.",
-                     "Replace Model", wxOK | wxICON_ERROR, this);
+        wxMessageBox(_("Failed to serialize the source model; aborting."),
+                     _("Replace Model"), wxOK | wxICON_ERROR, this);
         return; // aliasGuard destructor restores the behaviour
     }
 
@@ -11173,10 +11185,10 @@ void LayoutPanel::ReplaceModel()
     // obvious at a glance (info / warning / error).
     if (successCount == static_cast<int>(targetNames.size()) && failures.empty()) {
         wxMessageBox(
-            wxString::Format("Successfully replaced %d model%s.%s",
+            wxString::Format(_("Successfully replaced %d model%s.%s"),
                              successCount, successCount == 1 ? "" : "s",
                              sourceDeleted ? wxString::Format(" Source model '%s' was deleted.", sourceName) : ""),
-            "Replace Model", wxOK | wxICON_INFORMATION, this);
+            _("Replace Model"), wxOK | wxICON_INFORMATION, this);
     } else if (successCount == 0) {
         wxString msg = "No models were replaced.";
         if (!failures.empty()) {
@@ -11186,7 +11198,7 @@ void LayoutPanel::ReplaceModel()
                 msg += failures[i];
             }
         }
-        wxMessageBox(msg, "Replace Model", wxOK | wxICON_ERROR, this);
+        wxMessageBox(msg, _("Replace Model"), wxOK | wxICON_ERROR, this);
     } else {
         wxString msg = wxString::Format("Replaced %d of %zu model(s).",
                                         successCount, targetNames.size());
@@ -11200,7 +11212,7 @@ void LayoutPanel::ReplaceModel()
                 msg += failures[i];
             }
         }
-        wxMessageBox(msg, "Replace Model", wxOK | wxICON_WARNING, this);
+        wxMessageBox(msg, _("Replace Model"), wxOK | wxICON_WARNING, this);
     }
 
     // aliasGuard goes out of scope here and restores the user's preference
@@ -11405,7 +11417,7 @@ void LayoutPanel::DoPaste(wxCommandEvent& event) {
                     if (sourceModel != nullptr) {
                         auto inModelGroups = sourceModel->GetModelManager().GetGroupsContainingModel(sourceModel);
                         if (!inModelGroups.empty()) {
-                            if (wxMessageBox("Should I add model to the same group(s) as the original?", "Add to groups?", wxICON_QUESTION | wxYES_NO) == wxYES) {
+                            if (wxMessageBox(_("Should I add model to the same group(s) as the original?"), _("Add to groups?"), wxICON_QUESTION | wxYES_NO) == wxYES) {
                                 for (const auto& grp : inModelGroups) {
                                     Model* addToGroup = xlights->GetModel(grp);
                                     ModelGroup *g = dynamic_cast<ModelGroup *>(addToGroup);
@@ -12106,7 +12118,7 @@ void LayoutPanel::OnModelsPopup(wxCommandEvent& event) {
         DeleteSelectedGroups();
     } else if (id == ID_MNU_DELETE_ALL_ALIASES) {
         spdlog::debug("LayoutPanel::Popup DELETE_ALL_ALIASES");
-        if (wxMessageBox("This will remove aliases from *all* models, groups and submodels.\n Do you wish to continue?", "Delete all Aliases...", wxYES_NO, this) == wxYES) {
+        if (wxMessageBox(_("This will remove aliases from *all* models, groups and submodels.\n Do you wish to continue?"), _("Delete all Aliases..."), wxYES_NO, this) == wxYES) {
             bool deleted = false;
             bool rc = false;
             for (const auto& m : xlights->AllModels) {
@@ -12164,7 +12176,7 @@ void LayoutPanel::OnModelsPopup(wxCommandEvent& event) {
                                                       OutputModelManager::WORK_RGBEFFECTS_CHANGE |
                                                       OutputModelManager::WORK_RELOAD_PROPERTYGRID, "LayoutPanel::OnModelsPopup::ID_MNU_DELETE_EMPTY_MODEL_GROUPS");
     } else if (id == ID_MNU_MAKEALLSCVALID) {
-        if (wxMessageBox("While this will make all your start channels valid it will not magically make your start channel right for your show. It will however solve strange nodes lighting up in the sequencer.\nAre you ok with this?", "WARNING", wxYES_NO | wxCENTRE) == wxYES) {
+        if (wxMessageBox(_("While this will make all your start channels valid it will not magically make your start channel right for your show. It will however solve strange nodes lighting up in the sequencer.\nAre you ok with this?"), "WARNING", wxYES_NO | wxCENTRE) == wxYES) {
             for (const auto& it : xlights->AllModels) {
                 if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup && (!it.second->CouldComputeStartChannel || !it.second->IsValidStartChannelString())) {
                     it.second->SetControllerName(NO_CONTROLLER);
@@ -12177,7 +12189,7 @@ void LayoutPanel::OnModelsPopup(wxCommandEvent& event) {
                                                           OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS, "LayoutPanel::OnModelsPopup::ID_MNU_MAKEALLSCVALID");
         }
     } else if (id == ID_MNU_MAKEALLSCNOTOVERLAPPING) {
-        if (wxMessageBox("While this will make all your start channels not overlapping it will not magically make your start channel right for your show. It will however solve strange nodes lighting up in the sequencer.\nAre you ok with this?", "WARNING", wxYES_NO | wxCENTRE) == wxYES) {
+        if (wxMessageBox(_("While this will make all your start channels not overlapping it will not magically make your start channel right for your show. It will however solve strange nodes lighting up in the sequencer.\nAre you ok with this?"), "WARNING", wxYES_NO | wxCENTRE) == wxYES) {
             for (const auto& it : xlights->AllModels) {
                 if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup && xlights->AllModels.IsModelOverlapping(it.second)) {
                     it.second->SetControllerName(NO_CONTROLLER);
@@ -12190,7 +12202,7 @@ void LayoutPanel::OnModelsPopup(wxCommandEvent& event) {
                                                           OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS, "LayoutPanel::OnModelsPopup::ID_MNU_MAKEALLSCNOTOVERLAPPING");
         }
     } else if (id == ID_MNU_MAKESCVALID) {
-        if (wxMessageBox("While this will make your start channel valid and not overlapping it will not magically make your start channel right for your show. It will however solve strange nodes lighting up in the sequencer.\nAre you ok with this?", "WARNING", wxYES_NO | wxCENTRE) == wxYES) {
+        if (wxMessageBox(_("While this will make your start channel valid and not overlapping it will not magically make your start channel right for your show. It will however solve strange nodes lighting up in the sequencer.\nAre you ok with this?"), "WARNING", wxYES_NO | wxCENTRE) == wxYES) {
             if (selectedBaseObject != nullptr) {
                 Model* selectedModel = dynamic_cast<Model*>(selectedBaseObject);
                 selectedModel->SetControllerName(NO_CONTROLLER);
@@ -12232,7 +12244,7 @@ void LayoutPanel::OnModelsPopup(wxCommandEvent& event) {
         CreateModelGroupFromSelected();
     } else if (id == ID_MNU_ADD_MODEL_GROUP) {
         spdlog::debug("LayoutPanel::OnModelsPopup ADD_MODEL_GROUP");
-        wxTextEntryDialog dlg(this, "Enter name for new group", "Enter name for new group");
+        wxTextEntryDialog dlg(this, _("Enter name for new group"), _("Enter name for new group"));
         OptimiseDialogPosition(&dlg);
         if (dlg.ShowModal() == wxID_OK) {
             wxString name = wxString(Model::SafeModelName(dlg.GetValue().ToStdString()));
@@ -12348,7 +12360,7 @@ void LayoutPanel::OnChoiceLayoutGroupsSelect(wxCommandEvent& event)
         return;
     }
     if( choice_layout == "<Create New Preview>" ) {
-        wxTextEntryDialog dlg(this, "Enter name for new preview", "Create New Preview");
+        wxTextEntryDialog dlg(this, _("Enter name for new preview"), _("Create New Preview"));
         OptimiseDialogPosition(&dlg);
         if (dlg.ShowModal() == wxID_OK) {
             wxString name = dlg.GetValue();
@@ -12791,7 +12803,7 @@ void LayoutPanel::DeleteCurrentPreview() {
 
 void LayoutPanel::RenameCurrentPreview()
 {
-    wxTextEntryDialog dlg(this, "Change preview name", "Enter the new preview name:", currentLayoutGroup);
+    wxTextEntryDialog dlg(this, _("Change preview name"), _("Enter the new preview name:"), currentLayoutGroup);
     do {
         if (dlg.ShowModal() == wxCANCEL)
             return;
@@ -12852,7 +12864,7 @@ void LayoutPanel::DockAndRefresh(bool setModelListHeight) {
     UpdateLayoutSplitter();
     if (setModelListHeight) {
         int halfHeight = ModelPanelContainer->GetSize().GetHeight() / 2;
-        if (halfHeight < kListHeightFallback) halfHeight = kListHeightFallback;
+        if (halfHeight < Dip(kListHeightFallback)) halfHeight = Dip(kListHeightFallback);
         layout_mgr->GetPane("ModelList").BestSize(-1, halfHeight);
     }
     layout_mgr->Update();
@@ -12861,9 +12873,9 @@ void LayoutPanel::DockAndRefresh(bool setModelListHeight) {
     // force the sash to the target width — that would leave no room to drag left.
     CallAfter([this]() {
         if (SplitterWindow2->IsSplit()) {
-            if (SplitterWindow2->GetSashPosition() < kMinPaneWidth)
-                SplitterWindow2->SetSashPosition(kMinPaneWidth);
-            SplitterWindow2->SetMinimumPaneSize(kMinPaneWidth);
+            if (SplitterWindow2->GetSashPosition() < Dip(kMinPaneWidth))
+                SplitterWindow2->SetSashPosition(Dip(kMinPaneWidth));
+            SplitterWindow2->SetMinimumPaneSize(Dip(kMinPaneWidth));
         }
     });
 }
@@ -12913,7 +12925,7 @@ void LayoutPanel::ResetToDefaults() {
     // stay collapsed even after this "reset". Re-adding them from scratch mirrors
     // the initial construction in the constructor and guarantees a fresh layout.
     int halfHeight = ModelPanelContainer->GetSize().GetHeight() / 2;
-    if (halfHeight < kListHeightFallback) halfHeight = kListHeightFallback;
+    if (halfHeight < Dip(kListHeightFallback)) halfHeight = Dip(kListHeightFallback);
 
     // wxAuiManager keys its dock geometry (dock_size) by (direction, layer, row),
     // not by pane identity — re-adding a pane to the SAME dock cell it was just
@@ -12939,8 +12951,8 @@ void LayoutPanel::ResetToDefaults() {
         .RightDockable(false)
         .Top().Layer(0).Row(0)
         .BestSize(-1, halfHeight)
-        .FloatingSize(600, 1000)
-        .MinSize(300, kListPaneMinHeight));
+        .FloatingSize(Dip(600), Dip(1000))
+        .MinSize(Dip(300), Dip(kListPaneMinHeight)));
 
     layout_mgr->AddPane(SettingsPaneContainer, wxAuiPaneInfo()
         .Name("ModelSettings")
@@ -12953,8 +12965,8 @@ void LayoutPanel::ResetToDefaults() {
         .LeftDockable(false)
         .RightDockable(false)
         .Center()
-        .FloatingSize(600, 1000)
-        .MinSize(0, kPaneMinHeight));
+        .FloatingSize(Dip(600), Dip(1000))
+        .MinSize(0, Dip(kPaneMinHeight)));
 
     // Ensure the left panel is visible in the splitter, then commit the AUI layout.
     // Also discard any saved sash position so the default 18% width is used on the
@@ -12968,7 +12980,7 @@ void LayoutPanel::ResetToDefaults() {
     int targetW = LeftPanelMinWidth();
     SplitterWindow2->SetSashGravity(0.5);
     SplitterWindow2->SetSashPosition(targetW);
-    SplitterWindow2->SetMinimumPaneSize(kMinPaneWidth);
+    SplitterWindow2->SetMinimumPaneSize(Dip(kMinPaneWidth));
 
     // Clear saved state so the defaults persist across restarts.
     auto* config = GetXLightsConfig();
@@ -13045,7 +13057,7 @@ void LayoutPanel::RestoreFloatingPanes() {
 void LayoutPanel::ReapplyPaneAttributes() {
     wxAuiPaneInfo& modelListPane = layout_mgr->GetPane("ModelList");
     if (modelListPane.IsOk()) {
-        modelListPane.MinSize(300, kListPaneMinHeight).CaptionVisible(true).Caption("").GripperTop(true)
+        modelListPane.MinSize(Dip(300), Dip(kListPaneMinHeight)).CaptionVisible(true).Caption("").GripperTop(true)
             .Floatable(true).CloseButton(false).TopDockable(true).BottomDockable(true).LeftDockable(false).RightDockable(false);
     }
     wxAuiPaneInfo& modelSettingsPane = layout_mgr->GetPane("ModelSettings");
@@ -13054,7 +13066,7 @@ void LayoutPanel::ReapplyPaneAttributes() {
         if (modelSettingsCaption.IsEmpty()) {
             modelSettingsCaption = "Model Settings";
         }
-        modelSettingsPane.MinSize(0, kPaneMinHeight).CaptionVisible(true)
+        modelSettingsPane.MinSize(0, Dip(kPaneMinHeight)).CaptionVisible(true)
             .Caption(modelSettingsCaption)
             .Floatable(true).CloseButton(false).TopDockable(false).BottomDockable(false).LeftDockable(false).RightDockable(false);
     }
@@ -13131,14 +13143,14 @@ void LayoutPanel::DockPanesOnMissingDisplays() {
         docked = true;
     }
     if (docked) {
-        xlights->SetStatusText("A saved floating Layout panel was off-screen and has been docked.");
+        xlights->SetStatusText(_("A saved floating Layout panel was off-screen and has been docked."));
     }
 }
 
 int LayoutPanel::LeftPanelMinWidth() const
 {
     int totalW = SplitterWindow2->GetClientSize().GetWidth();
-    return std::max(totalW * 18 / 100, kMinPaneWidth);
+    return std::max(totalW * 18 / 100, Dip(kMinPaneWidth));
 }
 
 void LayoutPanel::UpdateLayoutSplitter() {
@@ -13171,17 +13183,17 @@ void LayoutPanel::UpdateLayoutSplitter() {
         // left panel is placed when (re-)docking.  The hard minimum below is
         // intentionally smaller so the user can drag the sash further left.
         // If the user had previously adjusted the sash, restore their position.
-        int targetW = (_savedSashPos >= kMinPaneWidth) ? _savedSashPos : LeftPanelMinWidth();
+        int targetW = (_savedSashPos >= Dip(kMinPaneWidth)) ? _savedSashPos : LeftPanelMinWidth();
 
         if (!SplitterWindow2->IsSplit()) {
             SplitterWindow2->SplitVertically(LeftPanel, PreviewGLPanel, targetW);
         } else {
             int sash = SplitterWindow2->GetSashPosition();
-            if (sash < kMinPaneWidth) {
-                SplitterWindow2->SetSashPosition(kMinPaneWidth);
+            if (sash < Dip(kMinPaneWidth)) {
+                SplitterWindow2->SetSashPosition(Dip(kMinPaneWidth));
             }
         }
-        SplitterWindow2->SetMinimumPaneSize(kMinPaneWidth);
+        SplitterWindow2->SetMinimumPaneSize(Dip(kMinPaneWidth));
     }
 }
 
@@ -13329,7 +13341,7 @@ void LayoutPanel::OnItemContextMenu(wxTreeListEvent& event)
             if (selectedTreeModels.size() == 1) {
                 auto par = ActiveModelTree()->GetItemParent(selectedTreeModels[0]);
                 if (par != ActiveModelTree()->GetRootItem()) {
-                    mnuContext.Append(ID_MNU_REMOVE_MODEL_FROM_GROUP, "Remove Model From Group");
+                    mnuContext.Append(ID_MNU_REMOVE_MODEL_FROM_GROUP, _("Remove Model From Group"));
                     mnuContext.AppendSeparator();
                 }
             }
@@ -13356,20 +13368,20 @@ void LayoutPanel::OnItemContextMenu(wxTreeListEvent& event)
                         allFromBase = allFromBase && model->IsFromBase();
                     }
                 }
-                auto lm = mnuContext.Append(ID_PREVIEW_MODEL_LOCK, "Lock Models");
+                auto lm = mnuContext.Append(ID_PREVIEW_MODEL_LOCK, _("Lock Models"));
                 lm->Enable(!allLocked);
-                auto um = mnuContext.Append(ID_PREVIEW_MODEL_UNLOCK, "Unlock Models");
+                auto um = mnuContext.Append(ID_PREVIEW_MODEL_UNLOCK, _("Unlock Models"));
                 um->Enable(!allUnlocked);
-                auto ul = mnuContext.Append(ID_PREVIEW_MODEL_UNLINKFROMBASE, "Unlink Models from Base Show Folder");
+                auto ul = mnuContext.Append(ID_PREVIEW_MODEL_UNLINKFROMBASE, _("Unlink Models from Base Show Folder"));
                 ul->Enable(allFromBase);
                 if (!xlights->GetOutputManager()->GetBaseShowDir().empty()) {
-                    mnuContext.Append(ID_PREVIEW_MODEL_PROMOTETOBASE, "Promote Models to Base Show Folder")->Enable(xlights->CanPromoteToBaseShowFolder() && !allFromBase);
+                    mnuContext.Append(ID_PREVIEW_MODEL_PROMOTETOBASE, _("Promote Models to Base Show Folder"))->Enable(xlights->CanPromoteToBaseShowFolder() && !allFromBase);
                 }
 
                 if (allSameParent && parent != ActiveModelTree()->GetRootItem()) {
-                    mnuContext.Append(ID_MNU_REMOVE_MODEL_FROM_GROUP, "Remove Models From Group");
+                    mnuContext.Append(ID_MNU_REMOVE_MODEL_FROM_GROUP, _("Remove Models From Group"));
                 }
-                auto dm = mnuContext.Append(ID_MNU_DELETE_MODEL, "Delete Models");
+                auto dm = mnuContext.Append(ID_MNU_DELETE_MODEL, _("Delete Models"));
                 dm->Enable(!allLocked);
 
                 mnuContext.AppendSeparator();
@@ -13378,13 +13390,13 @@ void LayoutPanel::OnItemContextMenu(wxTreeListEvent& event)
             auto par = ActiveModelTree()->GetItemParent(selectedTreeSubModels[0]);
             if (par != ActiveModelTree()->GetRootItem()) {
                 if ((selectedTreeSubModels.size() + selectedTreeModels.size()) == 1) {
-                    mnuContext.Append(ID_MNU_REMOVE_MODEL_FROM_GROUP, "Remove Model From Group");
+                    mnuContext.Append(ID_MNU_REMOVE_MODEL_FROM_GROUP, _("Remove Model From Group"));
                 } else {
-                    mnuContext.Append(ID_MNU_REMOVE_MODEL_FROM_GROUP, "Remove Models From Group");
+                    mnuContext.Append(ID_MNU_REMOVE_MODEL_FROM_GROUP, _("Remove Models From Group"));
                 }
                 mnuContext.AppendSeparator();
                 if (selectedTreeSubModels.size() == 1) {
-                    mnuContext.Append(ID_MNU_EDIT_SUBMODEL_ALIAS, "Add/Edit SubModel Alias");
+                    mnuContext.Append(ID_MNU_EDIT_SUBMODEL_ALIAS, _("Add/Edit SubModel Alias"));
                     mnuContext.AppendSeparator();
                 }
             }
@@ -13395,7 +13407,7 @@ void LayoutPanel::OnItemContextMenu(wxTreeListEvent& event)
         AddSingleModelOptionsToBaseMenu(mnuContext);
         ModelTreeData* data = (ModelTreeData*)ActiveModelTree()->GetItemData(selectedTreeModels[0]);
         Model* model = ((data != nullptr) ? data->GetModel() : nullptr);
-        auto dm = mnuContext.Append(ID_MNU_DELETE_MODEL, "Delete Model");
+        auto dm = mnuContext.Append(ID_MNU_DELETE_MODEL, _("Delete Model"));
         if (model != nullptr) {
             dm->Enable(!model->IsLocked());
         }
@@ -13441,56 +13453,56 @@ void LayoutPanel::OnItemContextMenu(wxTreeListEvent& event)
         AddResizeOptionsToMenu(mnuResize);
         mnuResize->Connect(wxEVT_MENU, (wxObjectEventFunction)&LayoutPanel::OnModelsPopup, nullptr, this);
 
-        mnuContext.Append(ID_PREVIEW_BULKEDIT, "Bulk Edit", mnuBulkEdit, "");
-        mnuContext.Append(ID_PREVIEW_ALIGN, "Align", mnuAlign, "");
-        mnuContext.Append(ID_PREVIEW_DISTRIBUTE, "Distribute", mnuDistribute, "");
-        mnuContext.Append(ID_PREVIEW_RESIZE, "Resize", mnuResize, "");
+        mnuContext.Append(ID_PREVIEW_BULKEDIT, _("Bulk Edit"), mnuBulkEdit, "");
+        mnuContext.Append(ID_PREVIEW_ALIGN, _("Align"), mnuAlign, "");
+        mnuContext.Append(ID_PREVIEW_DISTRIBUTE, _("Distribute"), mnuDistribute, "");
+        mnuContext.Append(ID_PREVIEW_RESIZE, _("Resize"), mnuResize, "");
 
         mnuContext.AppendSeparator();
     }
 
-    mnuContext.Append(ID_MNU_ADD_MODEL_GROUP, "Add Empty Group");
+    mnuContext.Append(ID_MNU_ADD_MODEL_GROUP, _("Add Empty Group"));
     if ((selectedTreeModels.size() + selectedTreeSubModels.size() + selectedTreeGroups.size()) > 0) {
         for (const auto& m : xlights->AllModels) {
             if (m.second->GetDisplayAs() == DisplayAsType::ModelGroup) {
                 // adjust label for tree
-                mnuContext.Append(ID_MNU_ADD_TO_EXISTING_GROUPS, "Add Selections to Existing Groups");
+                mnuContext.Append(ID_MNU_ADD_TO_EXISTING_GROUPS, _("Add Selections to Existing Groups"));
                 break;
             }
         }
         if (selectedTreeModels.size() == 1) {
-            mnuContext.Append(ID_MNU_REMOVE_FROM_EXISTING_GROUPS, "Remove from Existing Groups");
+            mnuContext.Append(ID_MNU_REMOVE_FROM_EXISTING_GROUPS, _("Remove from Existing Groups"));
         }
-        mnuContext.Append(ID_PREVIEW_MODEL_CREATEGROUP, "Create Group from Selections");
+        mnuContext.Append(ID_PREVIEW_MODEL_CREATEGROUP, _("Create Group from Selections"));
     }
 
     if (selectedTreeModels.size() == 0 && selectedTreeSubModels.size() == 0) {
         if (selectedTreeGroups.size() > 1) {
-            mnuContext.Append(ID_MNU_DELETE_MODEL_GROUP, "Delete Groups");
+            mnuContext.Append(ID_MNU_DELETE_MODEL_GROUP, _("Delete Groups"));
         }
 
         if (selectedTreeGroups.size() == 1) {
             ModelTreeData* data = (ModelTreeData*)ActiveModelTree()->GetItemData(selectedTreeGroups[0]);
             Model* model = ((data != nullptr) ? data->GetModel() : nullptr);
-            mnuContext.Append(ID_MNU_DELETE_MODEL_GROUP, "Delete Group");
-            mnuContext.Append(ID_MNU_RENAME_MODEL_GROUP, "Rename Group")->Enable(!model->IsFromBase());
-            mnuContext.Append(ID_MNU_CLONE_MODEL_GROUP, "Clone Group");
-            auto ul = mnuContext.Append(ID_PREVIEW_MODEL_UNLINKFROMBASE, "Unlink Group from Base Show Folder");
+            mnuContext.Append(ID_MNU_DELETE_MODEL_GROUP, _("Delete Group"));
+            mnuContext.Append(ID_MNU_RENAME_MODEL_GROUP, _("Rename Group"))->Enable(!model->IsFromBase());
+            mnuContext.Append(ID_MNU_CLONE_MODEL_GROUP, _("Clone Group"));
+            auto ul = mnuContext.Append(ID_PREVIEW_MODEL_UNLINKFROMBASE, _("Unlink Group from Base Show Folder"));
             ul->Enable(model->IsFromBase());
             if (!xlights->GetOutputManager()->GetBaseShowDir().empty()) {
-                mnuContext.Append(ID_PREVIEW_MODEL_PROMOTETOBASE, "Promote Group to Base Show Folder")->Enable(xlights->CanPromoteToBaseShowFolder() && !model->IsFromBase());
+                mnuContext.Append(ID_PREVIEW_MODEL_PROMOTETOBASE, _("Promote Group to Base Show Folder"))->Enable(xlights->CanPromoteToBaseShowFolder() && !model->IsFromBase());
             }
         }
     }
 
-    mnuContext.Append(ID_MNU_DELETE_EMPTY_MODEL_GROUPS, "Delete Empty Groups");
+    mnuContext.Append(ID_MNU_DELETE_EMPTY_MODEL_GROUPS, _("Delete Empty Groups"));
 
-    mnuContext.Append(ID_MNU_DELETE_ALL_ALIASES, "Delete All Aliases");
+    mnuContext.Append(ID_MNU_DELETE_ALL_ALIASES, _("Delete All Aliases"));
 
     if (selectedTreeGroups.size() > 1) {
         mnuContext.AppendSeparator();
-        mnuContext.Append(ID_MNU_BULKEDIT_GROUP_TAGCOLOR, "Bulk Edit Tag Color");
-        mnuContext.Append(ID_MNU_BULKEDIT_GROUP_PREVIEW, "Bulk Edit Preview");
+        mnuContext.Append(ID_MNU_BULKEDIT_GROUP_TAGCOLOR, _("Bulk Edit Tag Color"));
+        mnuContext.Append(ID_MNU_BULKEDIT_GROUP_PREVIEW, _("Bulk Edit Preview"));
     }
 
     bool foundInvalid = false;
@@ -13501,12 +13513,12 @@ void LayoutPanel::OnItemContextMenu(wxTreeListEvent& event)
         Model* model = ((data != nullptr) ? data->GetModel() : nullptr);
         if (model) {
             if (!model->CouldComputeStartChannel || !model->IsValidStartChannelString()) {
-                mnuContext.Append(ID_MNU_MAKESCVALID, "Make Start Channel Valid");
+                mnuContext.Append(ID_MNU_MAKESCVALID, _("Make Start Channel Valid"));
                 foundInvalid = true;
             }
             if (xlights->AllModels.IsModelOverlapping(model)) {
                 foundOverlapping = true;
-                mnuContext.Append(ID_MNU_MAKESCVALID, "Make Start Channel Not Overlapping");
+                mnuContext.Append(ID_MNU_MAKESCVALID, _("Make Start Channel Not Overlapping"));
             }
         }
     }
@@ -13527,10 +13539,10 @@ void LayoutPanel::OnItemContextMenu(wxTreeListEvent& event)
     }
 
     if (foundInvalid) {
-        mnuContext.Append(ID_MNU_MAKEALLSCVALID, "Make All Start Channels Valid");
+        mnuContext.Append(ID_MNU_MAKEALLSCVALID, _("Make All Start Channels Valid"));
     }
     if (foundOverlapping) {
-        mnuContext.Append(ID_MNU_MAKEALLSCNOTOVERLAPPING, "Make All Start Channels Not Overlapping");
+        mnuContext.Append(ID_MNU_MAKEALLSCNOTOVERLAPPING, _("Make All Start Channels Not Overlapping"));
     }
 
     // Model Set actions (Link as Set / add / remove / manage), same as the
@@ -13546,7 +13558,7 @@ void LayoutPanel::OnItemContextMenu(wxTreeListEvent& event)
     PopupMenu(&mnuContext);
 }
 
-static inline void SetToolTipForTreeList(wxTreeListCtrl *tv, const std::string &tip) {
+static inline void SetToolTipForTreeList(wxTreeListCtrl *tv, const wxString &tip) {
 #ifdef __WXMSW__
     if (tip == "") {
         tv->GetView()->UnsetToolTip();
@@ -13701,17 +13713,17 @@ void LayoutPanel::HandleSelectionChanged() {
         int smSize = selectedTreeSubModels.size();
         int totalSelections = mSize + smSize + gSize;
 
-        std::string tooltip = "";
+        wxString tooltip;
 
         if (totalSelections > 1) {
-            tooltip = wxString::Format("Selected Items:\n -Groups: %d\n -Models: %d\n -SubModels: %d\n\nTotal Nodes: %d", gSize, mSize, smSize, calculateNodeCountOfSelected());
+            tooltip = wxString::Format(_("Selected Items:\n -Groups: %d\n -Models: %d\n -SubModels: %d\n\nTotal Nodes: %d"), gSize, mSize, smSize, calculateNodeCountOfSelected());
             showBackgroundProperties();
         } else if (gSize == 1) {
             Model* model = GetModelFromTreeItem(selectedTreeGroups[0]);
             if (model != nullptr && model->IsFromBase()) {
-                tooltip = "From Base Show Folder";
+                tooltip = _("From Base Show Folder");
             } else {
-                tooltip = wxString::Format("Total Nodes in Group: %d", calculateNodeCountOfSelected());
+                tooltip = wxString::Format(_("Total Nodes in Group: %d"), calculateNodeCountOfSelected());
             }
             ShowPropGrid(false);
             // The tree text is a display label (it can differ from the stored name), so
@@ -13729,9 +13741,9 @@ void LayoutPanel::HandleSelectionChanged() {
         } else if (mSize == 1) {
             Model* model = GetModelFromTreeItem(selectedTreeModels[0]);
             if (model != nullptr) {
-                tooltip = xlights->GetChannelToControllerMapping(model->GetNumberFromChannelString(model->ModelStartChannel)) + "Nodes: " + wxString::Format("%d", (int)model->GetNodeCount()).ToStdString();
+                tooltip = wxString::FromUTF8(xlights->GetChannelToControllerMapping(model->GetNumberFromChannelString(model->ModelStartChannel))) + wxString::Format(_("Nodes: %d"), (int)model->GetNodeCount());
                 if (model->IsFromBase()) {
-                    tooltip += "\nFrom Base Show Folder";
+                    tooltip += "\n" + _("From Base Show Folder");
                 }
             } else {
                 spdlog::critical("LayoutPanel::HandleSelectionChanged Model was selected and now is null, this should not have happened.");
@@ -13743,13 +13755,13 @@ void LayoutPanel::HandleSelectionChanged() {
                     if (!tooltip.empty()) {
                         tooltip += "\n";
                     }
-                    tooltip += "Warning: Model is perhaps flipped left to right.";
+                    tooltip += _("Warning: Model is perhaps flipped left to right.");
                     break;
                 case TwoPointScreenLocation::FlipDirection::TopBottom:
                     if (!tooltip.empty()) {
                         tooltip += "\n";
                     }
-                    tooltip += "Warning: Model is perhaps flipped top to bottom.";
+                    tooltip += _("Warning: Model is perhaps flipped top to bottom.");
                     break;
                 case TwoPointScreenLocation::FlipDirection::None:
                     break;

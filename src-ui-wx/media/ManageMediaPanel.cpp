@@ -237,7 +237,7 @@ static std::string MaybeConvertIncompatibleVideo(wxWindow* parent,
         "Reason: %s\n\n"
         "Convert it to a compatible .mov now?",
         fn.GetFullName(), wxString(reason));
-    int answer = wxMessageBox(msg, "Incompatible Video",
+    int answer = wxMessageBox(msg, _("Incompatible Video"),
                               wxYES_NO | wxCANCEL | wxICON_QUESTION, parent);
     if (answer == wxCANCEL) return {};
     if (answer == wxNO) return originalPath;
@@ -249,7 +249,7 @@ static std::string MaybeConvertIncompatibleVideo(wxWindow* parent,
         target = p.string();
     }
 
-    wxProgressDialog progDlg("Converting Video",
+    wxProgressDialog progDlg(_("Converting Video"),
                              wxString::Format("Converting %s...", fn.GetFullName()),
                              1000, parent,
                              wxPD_APP_MODAL | wxPD_AUTO_HIDE | wxPD_CAN_ABORT |
@@ -282,9 +282,9 @@ static std::string MaybeConvertIncompatibleVideo(wxWindow* parent,
     if (!err.empty()) {
         std::error_code ec;
         std::filesystem::remove(target, ec);
-        wxMessageBox(wxString::Format("Conversion failed: %s\n\nThe original file will be added as-is.",
+        wxMessageBox(wxString::Format(_("Conversion failed: %s\n\nThe original file will be added as-is."),
                                       wxString(err)),
-                     "Conversion Failed", wxICON_ERROR | wxOK, parent);
+                     _("Conversion Failed"), wxICON_ERROR | wxOK, parent);
         return originalPath;
     }
     return target;
@@ -686,13 +686,13 @@ ManageMediaPanel::ManageMediaPanel(wxWindow* parent, SequenceMedia* sequenceMedi
                                     (singleSelect ? wxDV_SINGLE : wxDV_MULTIPLE) | wxBORDER_SUNKEN);
     _mediaTree->AssociateModel(_model.get());
 
-    _mediaTree->AppendTextColumn("File",   COL_NAME,   wxDATAVIEW_CELL_INERT, 220, wxALIGN_LEFT,
+    _mediaTree->AppendTextColumn(wxGETTEXT_IN_CONTEXT("column", "File"),   COL_NAME,   wxDATAVIEW_CELL_INERT, 220, wxALIGN_LEFT,
                                  wxDATAVIEW_COL_RESIZABLE | wxDATAVIEW_COL_SORTABLE);
-    _mediaTree->AppendTextColumn("Size",   COL_SIZE,   wxDATAVIEW_CELL_INERT,  70, wxALIGN_LEFT,
+    _mediaTree->AppendTextColumn(wxGETTEXT_IN_CONTEXT("column", "Size"),   COL_SIZE,   wxDATAVIEW_CELL_INERT,  70, wxALIGN_LEFT,
                                  wxDATAVIEW_COL_RESIZABLE);
-    _mediaTree->AppendTextColumn("Frames", COL_FRAMES, wxDATAVIEW_CELL_INERT,  50, wxALIGN_LEFT,
+    _mediaTree->AppendTextColumn(wxGETTEXT_IN_CONTEXT("column", "Frames"), COL_FRAMES, wxDATAVIEW_CELL_INERT,  50, wxALIGN_LEFT,
                                  wxDATAVIEW_COL_RESIZABLE);
-    _mediaTree->AppendTextColumn("Status", COL_STATUS, wxDATAVIEW_CELL_INERT,  -1, wxALIGN_LEFT,
+    _mediaTree->AppendTextColumn(wxGETTEXT_IN_CONTEXT("column", "Status"), COL_STATUS, wxDATAVIEW_CELL_INERT,  -1, wxALIGN_LEFT,
                                  wxDATAVIEW_COL_RESIZABLE);
     // Only constrain height — width fills whatever space the dialog provides.
     _mediaTree->SetMinSize(wxSize(-1, 100));
@@ -712,54 +712,54 @@ ManageMediaPanel::ManageMediaPanel(wxWindow* parent, SequenceMedia* sequenceMedi
 
     rightSizer->Add(0, 2, 0);
 
-    _addButton = new wxButton(this, wxID_ANY, "Add...");
-    _addButton->SetToolTip("Add a media file to the sequence");
+    _addButton = new wxButton(this, wxID_ANY, _("Add..."));
+    _addButton->SetToolTip(_("Add a media file to the sequence"));
     _addButton->Show(!singleSelect);
     rightSizer->Add(_addButton, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 2);
 
-    _aiGenerateButton = new wxButton(this, wxID_ANY, "AI Generate...");
-    _aiGenerateButton->SetToolTip("Generate an image using an AI service and add it to the sequence media");
+    _aiGenerateButton = new wxButton(this, wxID_ANY, _("AI Generate..."));
+    _aiGenerateButton->SetToolTip(_("Generate an image using an AI service and add it to the sequence media"));
     rightSizer->Add(_aiGenerateButton, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 2);
 
     rightSizer->Add(0, 4, 0);
 
-    _renameButton = new wxButton(this, wxID_ANY, "Rename...");
-    _renameButton->SetToolTip("Rename the selected embedded image and update all sequence references");
+    _renameButton = new wxButton(this, wxID_ANY, _("Rename..."));
+    _renameButton->SetToolTip(_("Rename the selected embedded image and update all sequence references"));
     _renameButton->Disable();
     rightSizer->Add(_renameButton, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 2);
 
     rightSizer->Add(0, 4, 0);
 
-    _embedButton = new wxButton(this, wxID_ANY, "Embed");
-    _embedButton->SetToolTip("Store this media inside the sequence file");
+    _embedButton = new wxButton(this, wxID_ANY, _("Embed"));
+    _embedButton->SetToolTip(_("Store this media inside the sequence file"));
     _embedButton->Disable();
     rightSizer->Add(_embedButton, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 2);
 
-    _extractButton = new wxButton(this, wxID_ANY, "Extract");
-    _extractButton->SetToolTip("Reference this media from an external file path");
+    _extractButton = new wxButton(this, wxID_ANY, _("Extract"));
+    _extractButton->SetToolTip(_("Reference this media from an external file path"));
     _extractButton->Disable();
     rightSizer->Add(_extractButton, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 2);
 
-    _embedAllButton = new wxButton(this, wxID_ANY, "Embed All");
-    _embedAllButton->SetToolTip("Store all media inside the sequence file");
+    _embedAllButton = new wxButton(this, wxID_ANY, _("Embed All"));
+    _embedAllButton->SetToolTip(_("Store all media inside the sequence file"));
     rightSizer->Add(_embedAllButton, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 2);
 
-    _extractAllButton = new wxButton(this, wxID_ANY, "Extract All");
-    _extractAllButton->SetToolTip("Reference all media from external file paths");
+    _extractAllButton = new wxButton(this, wxID_ANY, _("Extract All"));
+    _extractAllButton->SetToolTip(_("Reference all media from external file paths"));
     rightSizer->Add(_extractAllButton, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 2);
 
     rightSizer->Add(0, 4, 0);
 
-    _removeButton = new wxButton(this, wxID_ANY, "Remove");
-    _removeButton->SetToolTip("Remove the selected embedded media from the sequence");
+    _removeButton = new wxButton(this, wxID_ANY, _("Remove"));
+    _removeButton->SetToolTip(_("Remove the selected embedded media from the sequence"));
     _removeButton->Disable();
     _removeButton->Show(!singleSelect);
     rightSizer->Add(_removeButton, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 2);
 
     rightSizer->Add(0, 4, 0);
 
-    _checkMediaButton = new wxButton(this, wxID_ANY, "Check Media...");
-    _checkMediaButton->SetToolTip("Check the sequence's audio/video files for formats that won't render on upcoming xLights versions");
+    _checkMediaButton = new wxButton(this, wxID_ANY, _("Check Media..."));
+    _checkMediaButton->SetToolTip(_("Check the sequence's audio/video files for formats that won't render on upcoming xLights versions"));
     _checkMediaButton->Show(!singleSelect && _xlFrame != nullptr);
     rightSizer->Add(_checkMediaButton, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 2);
 
@@ -1278,7 +1278,7 @@ std::string ManageMediaPanel::ExtractWithRename(const std::string& fullPath)
     // Loop until the user picks a path inside the show/media folders or cancels.
     std::string newPath;
     for (;;) {
-        wxFileDialog dlg(this, "Save Image As", fn.GetPath(), fn.GetFullName(),
+        wxFileDialog dlg(this, _("Save Image As"), fn.GetPath(), fn.GetFullName(),
                          wildcard, wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
         if (dlg.ShowModal() != wxID_OK) return {};
 
@@ -1289,9 +1289,9 @@ std::string ManageMediaPanel::ExtractWithRename(const std::string& fullPath)
         if (!outside) break;
 
         int resp = wxMessageBox(
-            "The selected location is outside the show/media folder(s).\n"
-            "Please choose a location inside the show or a media folder.",
-            "Invalid Location", wxOK | wxICON_WARNING, this);
+            _("The selected location is outside the show/media folder(s).\n"
+            "Please choose a location inside the show or a media folder."),
+            _("Invalid Location"), wxOK | wxICON_WARNING, this);
         (void)resp;
         // Reset the dialog's default directory to the show directory for the retry
         fn = wxFileName(wxString(!_showDirectory.empty() ? _showDirectory : newPath),
@@ -1308,8 +1308,8 @@ std::string ManageMediaPanel::ExtractWithRename(const std::string& fullPath)
 
     // Write the data to disk, then re-key the entry and every reference to it
     if (!SeqMediaEdits::Extract(*_sequenceElements, fullPath, newPath, finalPath)) {
-        wxMessageBox("Failed to save image to:\n" + newPath,
-                     "Extract Failed", wxICON_ERROR | wxOK, this);
+        wxMessageBox(_("Failed to save image to:") + "\n" + newPath,
+                     _("Extract Failed"), wxICON_ERROR | wxOK, this);
         return {};
     }
     return finalPath;
@@ -1327,12 +1327,12 @@ void ManageMediaPanel::OnTreeContextMenu(wxDataViewEvent& event)
     // Reload option for non-embedded items
     auto [isEmbedded, isEmbeddable] = _sequenceMedia->GetMediaEmbedState(path);
     if (!isEmbedded) {
-        wxMenuItem* reloadItem = menu.Append(wxID_ANY, "Reload from Disk");
+        wxMenuItem* reloadItem = menu.Append(wxID_ANY, _("Reload from Disk"));
         menu.Bind(wxEVT_MENU, [this, path](wxCommandEvent&) {
             OnReloadMedia(path);
         }, reloadItem->GetId());
     } else if (!_sequenceMedia->HasImage(path)) {
-        wxMenuItem* reembedItem = menu.Append(wxID_ANY, "Re-embed from Disk");
+        wxMenuItem* reembedItem = menu.Append(wxID_ANY, _("Re-embed from Disk"));
         menu.Bind(wxEVT_MENU, [this, path](wxCommandEvent&) {
             OnReembedMedia(path);
         }, reembedItem->GetId());
@@ -1345,7 +1345,7 @@ void ManageMediaPanel::OnTreeContextMenu(wxDataViewEvent& event)
             if (menu.GetMenuItemCount() > 0)
                 menu.AppendSeparator();
 
-            wxMenuItem* reselectItem = menu.Append(wxID_ANY, "Re-select Image...");
+            wxMenuItem* reselectItem = menu.Append(wxID_ANY, _("Re-select Image..."));
             menu.Bind(wxEVT_MENU, [this, path](wxCommandEvent&) {
                 OnReSelectImage(path);
             }, reselectItem->GetId());
@@ -1366,7 +1366,7 @@ void ManageMediaPanel::OnTreeContextMenu(wxDataViewEvent& event)
         if (externalImageCount > 1) {
             if (menu.GetMenuItemCount() > 0)
                 menu.AppendSeparator();
-            wxMenuItem* bulkItem = menu.Append(wxID_ANY, "Bulk Find Images...");
+            wxMenuItem* bulkItem = menu.Append(wxID_ANY, _("Bulk Find Images..."));
             menu.Bind(wxEVT_MENU, [this](wxCommandEvent&) {
                 OnBulkFindImages();
             }, bulkItem->GetId());
@@ -1387,7 +1387,7 @@ void ManageMediaPanel::OnTreeContextMenu(wxDataViewEvent& event)
         if (outsideImageCount > 0) {
             if (menu.GetMenuItemCount() > 0)
                 menu.AppendSeparator();
-            wxMenuItem* bulkCopyItem = menu.Append(wxID_ANY, "Bulk Copy External Images...");
+            wxMenuItem* bulkCopyItem = menu.Append(wxID_ANY, _("Bulk Copy External Images..."));
             menu.Bind(wxEVT_MENU, [this](wxCommandEvent&) {
                 BulkCopyExternalMediaByType(MediaType::Image);
             }, bulkCopyItem->GetId());
@@ -1606,7 +1606,7 @@ void ManageMediaPanel::OnReSelectImage(const std::string& oldPath)
             // Copy to ImportedMedia/<seqStem>/Images
             std::string newPath = CopyToDir(pickedPath, importedMediaDir);
             if (newPath.empty()) {
-                wxMessageBox("Failed to copy file to ImportedMedia folder.", "Error",
+                wxMessageBox(_("Failed to copy file to ImportedMedia folder."), _("Error"),
                              wxICON_ERROR | wxOK, this);
                 return;
             }
@@ -1626,7 +1626,7 @@ void ManageMediaPanel::OnReSelectImage(const std::string& oldPath)
                     newPath = ToStdString(dest);
             }
             if (newPath.empty()) {
-                wxMessageBox("Failed to copy file to the selected folder.", "Error",
+                wxMessageBox(_("Failed to copy file to the selected folder."), _("Error"),
                              wxICON_ERROR | wxOK, this);
                 return;
             }
@@ -1681,15 +1681,15 @@ void ManageMediaPanel::OnBulkFindImages()
         // shouldn't be reachable in practice. Kept as a safety net rather
         // than a silent no-op in case that gating and this collection ever
         // drift apart.
-        wxMessageBox("No external (on-disk) images to search for - all images in "
-                     "this sequence are embedded.",
-                     "Bulk Find Images", wxICON_INFORMATION | wxOK, this);
+        wxMessageBox(_("No external (on-disk) images to search for - all images in "
+                     "this sequence are embedded."),
+                     _("Bulk Find Images"), wxICON_INFORMATION | wxOK, this);
         return;
     }
 
     // Ask user to pick a directory to search in
     wxString defaultDir = _showDirectory.empty() ? wxString() : wxString(_showDirectory);
-    wxDirDialog dlg(this, "Select folder to bulk-find images in", defaultDir,
+    wxDirDialog dlg(this, _("Select folder to bulk-find images in"), defaultDir,
                     wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
     if (dlg.ShowModal() != wxID_OK) return;
 
@@ -1725,9 +1725,9 @@ void ManageMediaPanel::OnBulkFindImages()
             choices.Add("Copy to: " + wxString(dir));
 
         wxSingleChoiceDialog choiceDlg(this,
-            "The selected folder is outside the show/media folder(s).\n"
-            "How should found images be handled?",
-            "Files Outside Show/Media Folder", choices);
+            _("The selected folder is outside the show/media folder(s).\n"
+            "How should found images be handled?"),
+            _("Files Outside Show/Media Folder"), choices);
         if (choiceDlg.ShowModal() == wxID_CANCEL) return;
         int rawSel = choiceDlg.GetSelection();
         // Normalise so 0=embed, 1=importedMedia, 2+=copy regardless of whether
@@ -1833,10 +1833,10 @@ void ManageMediaPanel::OnBulkFindImages()
         ++found;
     }
 
-    wxMessageBox(wxString::Format("Bulk find complete.\n\n"
+    wxMessageBox(wxString::Format(_("Bulk find complete.\n\n"
                                   "Found and updated: %d image(s)\n"
-                                  "Still missing: %d image(s)", found, stillMissing),
-                 "Bulk Find Images", wxICON_INFORMATION | wxOK, this);
+                                  "Still missing: %d image(s)"), found, stillMissing),
+                 _("Bulk Find Images"), wxICON_INFORMATION | wxOK, this);
 
     RenderDirty();
     Populate(lastFixedPath);
@@ -2023,9 +2023,9 @@ void ManageMediaPanel::BulkFindMediaByType(MediaType type)
         ++found;
     }
 
-    wxMessageBox(wxString::Format("Bulk find complete.\n\n"
+    wxMessageBox(wxString::Format(_("Bulk find complete.\n\n"
                                   "Found and updated: %d %s(s)\n"
-                                  "Still missing: %d %s(s)",
+                                  "Still missing: %d %s(s)"),
                                   found, typeName.Lower(), stillMissing, typeName.Lower()),
                  "Bulk Find " + typeName, wxICON_INFORMATION | wxOK, this);
 
@@ -2104,9 +2104,9 @@ void ManageMediaPanel::BulkCopyExternalMediaByType(MediaType type)
         ++copied;
     }
 
-    wxMessageBox(wxString::Format("Bulk copy complete.\n\n"
+    wxMessageBox(wxString::Format(_("Bulk copy complete.\n\n"
                                   "Copied: %d %s(s)\n"
-                                  "Failed: %d %s(s)",
+                                  "Failed: %d %s(s)"),
                                   copied, typeName.Lower(), failed, typeName.Lower()),
                  "Bulk Copy " + typeName, wxICON_INFORMATION | wxOK, this);
 
@@ -2125,7 +2125,7 @@ void ManageMediaPanel::OnAddButtonClick(wxCommandEvent& event)
         if (defaultDir.empty())
             defaultDir = _showDirectory.empty() ? wxString() : wxString(_showDirectory);
     }
-    wxFileDialog dlg(this, "Add Media to Sequence", defaultDir, wxEmptyString,
+    wxFileDialog dlg(this, _("Add Media to Sequence"), defaultDir, wxEmptyString,
                      WildcardForMediaType(std::nullopt),
                      wxFD_OPEN | wxFD_FILE_MUST_EXIST | wxFD_MULTIPLE);
     if (dlg.ShowModal() != wxID_OK) return;
@@ -2205,9 +2205,9 @@ void ManageMediaPanel::OnAddButtonClick(wxCommandEvent& event)
                     std::string embeddedName = "Images/" + ToStdString(fn.GetFullName());
                     if (_sequenceMedia->HasImage(embeddedName)) {
                         int answer = wxMessageBox(
-                            wxString::Format("'%s' is already embedded in the sequence.\n\nReplace it with the selected file?",
+                            wxString::Format(_("'%s' is already embedded in the sequence.\n\nReplace it with the selected file?"),
                                              fn.GetFullName()),
-                            "Already Embedded",
+                            _("Already Embedded"),
                             wxYES_NO | wxCANCEL | wxICON_QUESTION, this);
                         if (answer == wxCANCEL) {
                             continue;
@@ -2237,7 +2237,7 @@ void ManageMediaPanel::OnAddButtonClick(wxCommandEvent& event)
                 // Copy to ImportedMedia/<seqStem>/<type>
                 std::string newPath = CopyToDir(path, importedMediaDir);
                 if (newPath.empty()) {
-                    wxMessageBox("Failed to copy file to ImportedMedia folder.", "Error",
+                    wxMessageBox(_("Failed to copy file to ImportedMedia folder."), _("Error"),
                                  wxICON_ERROR | wxOK, this);
                     continue;
                 }
@@ -2253,9 +2253,9 @@ void ManageMediaPanel::OnAddButtonClick(wxCommandEvent& event)
                     wxString destFile = destDir + wxString(sep) + fn.GetFullName();
                     if (wxFileExists(destFile) && !_xlFrame->FilesMatch(path, ToStdString(destFile))) {
                         int answer = wxMessageBox(
-                            wxString::Format("'%s' already exists in the folder.\n\nReplace it with the selected file?",
+                            wxString::Format(_("'%s' already exists in the folder.\n\nReplace it with the selected file?"),
                                              fn.GetFullName()),
-                            "File Already Exists",
+                            _("File Already Exists"),
                             wxYES_NO | wxCANCEL | wxICON_QUESTION, this);
                         if (answer == wxCANCEL) continue;
                         if (answer == wxYES) {
@@ -2275,9 +2275,9 @@ void ManageMediaPanel::OnAddButtonClick(wxCommandEvent& event)
                     if (wxFileExists(dest) &&
                         (!_xlFrame || !_xlFrame->FilesMatch(path, ToStdString(dest)))) {
                         int answer = wxMessageBox(
-                            wxString::Format("'%s' already exists in the folder.\n\nReplace it with the selected file?",
+                            wxString::Format(_("'%s' already exists in the folder.\n\nReplace it with the selected file?"),
                                              fn.GetFullName()),
-                            "File Already Exists",
+                            _("File Already Exists"),
                             wxYES_NO | wxCANCEL | wxICON_QUESTION, this);
                         if (answer == wxCANCEL) continue;
                         if (answer == wxYES) {
@@ -2302,7 +2302,7 @@ void ManageMediaPanel::OnAddButtonClick(wxCommandEvent& event)
                     }
                 }
                 if (newPath.empty()) {
-                    wxMessageBox("Failed to copy file to the selected folder.", "Error",
+                    wxMessageBox(_("Failed to copy file to the selected folder."), _("Error"),
                                  wxICON_ERROR | wxOK, this);
                     continue;
                 }
@@ -2331,9 +2331,9 @@ void ManageMediaPanel::OnAIGenerateButtonClick(wxCommandEvent& event)
 
     auto services = _xlFrame->GetAIServices(aiType::TYPE::IMAGES);
     if (services.empty()) {
-        wxMessageBox("No AI image generation services are registered.\n"
-                     "Configure an AI service in the Settings menu.",
-                     "AI Generate", wxICON_INFORMATION | wxOK, this);
+        wxMessageBox(_("No AI image generation services are registered.\n"
+                     "Configure an AI service in the Settings menu."),
+                     _("AI Generate"), wxICON_INFORMATION | wxOK, this);
         return;
     }
 
@@ -2343,8 +2343,8 @@ void ManageMediaPanel::OnAIGenerateButtonClick(wxCommandEvent& event)
         wxArrayString choices;
         for (auto s : services)
             choices.push_back(s->GetLLMName());
-        wxSingleChoiceDialog pick(this, "Choose AI Image Generator",
-                                  "AI Image Generator", choices);
+        wxSingleChoiceDialog pick(this, _("Choose AI Image Generator"),
+                                  _("AI Image Generator"), choices);
         if (pick.ShowModal() == wxID_CANCEL) return;
         serv = services[pick.GetSelection()];
     }
@@ -2381,7 +2381,7 @@ void ManageMediaPanel::OnRenameButtonClick(wxCommandEvent& event)
     wxFileName fn(oldPath);
     wxString suggested = fn.GetFullName().IsEmpty() ? wxString(oldPath) : fn.GetFullName();
 
-    wxTextEntryDialog dlg(this, "Enter new name for the image:", "Rename Image", suggested);
+    wxTextEntryDialog dlg(this, _("Enter new name for the image:"), _("Rename Image"), suggested);
     if (dlg.ShowModal() != wxID_OK) return;
 
     wxString newName = dlg.GetValue().Trim(true).Trim(false);
@@ -2399,8 +2399,8 @@ void ManageMediaPanel::OnRenameButtonClick(wxCommandEvent& event)
     // Re-keys the entry and repoints every effect and face reference to it
     if (_sequenceElements == nullptr ||
         !SeqMediaEdits::Rename(*_sequenceElements, oldPath, newPathStr, false, "Rename Media")) {
-        wxMessageBox("Could not rename: a media entry with that name already exists.",
-                     "Rename", wxICON_WARNING | wxOK, this);
+        wxMessageBox(_("Could not rename: a media entry with that name already exists."),
+                     _("Rename"), wxICON_WARNING | wxOK, this);
         return;
     }
 
@@ -2497,7 +2497,7 @@ void ManageMediaPanel::OnExtractAllButtonClick(wxCommandEvent& event)
     wxString defaultDir = _showDirectory.empty() ? wxString() : wxString(_showDirectory);
     wxString destDir;
     for (;;) {
-        wxDirDialog dlg(this, "Choose directory to extract media into", defaultDir,
+        wxDirDialog dlg(this, _("Choose directory to extract media into"), defaultDir,
                         wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
         if (dlg.ShowModal() != wxID_OK) return;
         destDir = dlg.GetPath();
@@ -2508,9 +2508,9 @@ void ManageMediaPanel::OnExtractAllButtonClick(wxCommandEvent& event)
         if (!outside) break;
 
         wxMessageBox(
-            "The selected directory is outside the show/media folder(s).\n"
-            "Please choose a directory inside the show or a media folder.",
-            "Invalid Location", wxOK | wxICON_WARNING, this);
+            _("The selected directory is outside the show/media folder(s).\n"
+            "Please choose a directory inside the show or a media folder."),
+            _("Invalid Location"), wxOK | wxICON_WARNING, this);
         defaultDir = destDir;  // keep the user's last choice as starting point
     }
     ObtainAccessToURL(ToStdString(destDir));
@@ -2548,8 +2548,8 @@ void ManageMediaPanel::OnExtractAllButtonClick(wxCommandEvent& event)
     }
 
     if (failed > 0)
-        wxMessageBox(wxString::Format("%d media file(s) could not be extracted.", failed),
-                     "Extract All", wxICON_WARNING | wxOK, this);
+        wxMessageBox(wxString::Format(_("%d media file(s) could not be extracted."), failed),
+                     _("Extract All"), wxICON_WARNING | wxOK, this);
     RenderDirty();
     Populate();
 }
@@ -2641,14 +2641,14 @@ void ManageMediaPanel::OnRemoveButtonClick(wxCommandEvent& event)
             "Removing them will leave those effects with missing media.\n\n"
             "Remove anyway?",
             usageCount);
-        if (wxMessageBox(msg, "Remove Embedded Media",
+        if (wxMessageBox(msg, _("Remove Embedded Media"),
                          wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, this) != wxYES)
             return;
     } else {
         wxString msg = wxString::Format(
             "Remove %d embedded media file(s) from the sequence?",
             (int)toRemove.size());
-        if (wxMessageBox(msg, "Remove Embedded Media",
+        if (wxMessageBox(msg, _("Remove Embedded Media"),
                          wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) != wxYES)
             return;
     }
@@ -2690,8 +2690,8 @@ SelectMediaDialog::SelectMediaDialog(wxWindow* parent, SequenceMedia* sequenceMe
 
     // "Add from disk..." and OK / Cancel buttons
     wxBoxSizer* btnRowSizer = new wxBoxSizer(wxHORIZONTAL);
-    _addFromDiskButton = new wxButton(this, wxID_ANY, "Add from disk...");
-    _addFromDiskButton->SetToolTip("Browse for a file on disk to add to the sequence media");
+    _addFromDiskButton = new wxButton(this, wxID_ANY, _("Add from disk..."));
+    _addFromDiskButton->SetToolTip(_("Browse for a file on disk to add to the sequence media"));
     btnRowSizer->Add(_addFromDiskButton, 0, wxALL, 4);
 
     btnRowSizer->AddStretchSpacer();
@@ -2700,7 +2700,7 @@ SelectMediaDialog::SelectMediaDialog(wxWindow* parent, SequenceMedia* sequenceMe
     _okButton = new wxButton(this, wxID_OK, "OK");
     _okButton->Enable(false);
     stdBtnSizer->AddButton(_okButton);
-    stdBtnSizer->AddButton(new wxButton(this, wxID_CANCEL, "Cancel"));
+    stdBtnSizer->AddButton(new wxButton(this, wxID_CANCEL, _("Cancel")));
     stdBtnSizer->Realize();
     btnRowSizer->Add(stdBtnSizer, 0, wxALL, 4);
 
@@ -2760,7 +2760,7 @@ void SelectMediaDialog::OnAddFromDisk(wxCommandEvent& event)
         if (defaultDir.empty())
             defaultDir = _panel->_showDirectory.empty() ? wxString() : wxString(_panel->_showDirectory);
     }
-    wxFileDialog dlg(this, "Select Media File", defaultDir, wxEmptyString,
+    wxFileDialog dlg(this, _("Select Media File"), defaultDir, wxEmptyString,
                      WildcardForMediaType(_filterType),
                      wxFD_OPEN | wxFD_FILE_MUST_EXIST);
     if (dlg.ShowModal() != wxID_OK) return;
@@ -2835,7 +2835,7 @@ void SelectMediaDialog::OnAddFromDisk(wxCommandEvent& event)
             // Copy to ImportedMedia/<seqStem>/<type>
             std::string newPath = CopyToDir(path, importedMediaDir);
             if (newPath.empty()) {
-                wxMessageBox("Failed to copy file to ImportedMedia folder.", "Error",
+                wxMessageBox(_("Failed to copy file to ImportedMedia folder."), _("Error"),
                              wxICON_ERROR | wxOK, this);
                 return;
             }
@@ -2877,7 +2877,7 @@ void SelectMediaDialog::OnAddFromDisk(wxCommandEvent& event)
                         newPath = ToStdString(dest);
                 }
                 if (newPath.empty()) {
-                    wxMessageBox("Failed to copy file to the selected folder.", "Error",
+                    wxMessageBox(_("Failed to copy file to the selected folder."), _("Error"),
                                  wxICON_ERROR | wxOK, this);
                     return;
                 }

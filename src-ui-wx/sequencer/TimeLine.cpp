@@ -198,7 +198,7 @@ END_EVENT_TABLE()
 const int TimeLine::ZoomLevelValues[] = {1,2,4,10,20,40,100,200,400,600,1200,2400,4800,8000,12000,16000,20000,30000,40000};
 #define MAX_ZOOM_OUT_INDEX      18
 
-static const int marker_size = 8;
+#define marker_size FromDIP(8)
 
 void TimeLine::OnLostMouseCapture(wxMouseCaptureLostEvent& event)
 {
@@ -254,9 +254,9 @@ void TimeLine::mouseRightDown(wxMouseEvent& event)
 
     wxMenu mnuLayer;
     if (mSelectedPlayMarkerEndMS != mSelectedPlayMarkerStartMS) {
-        mnuLayer.Append(ID_ZOOMSEL, "Zoom to Selection");
+        mnuLayer.Append(ID_ZOOMSEL, _("Zoom to Selection"));
     }
-    mnuLayer.Append(ID_RESETZOOM, "Reset Zoom");
+    mnuLayer.Append(ID_RESETZOOM, _("Reset Zoom"));
     for (int i = 0; i < 10; ++i)
     {
         auto mnu = mnuLayer.AppendCheckItem(i+1, wxString::Format("%i", i));
@@ -274,7 +274,7 @@ void TimeLine::mouseRightDown(wxMouseEvent& event)
 
         if (GetTagCount() > 1)
         {
-            mnuDelete->Append(200, "All");
+            mnuDelete->Append(200, wxGETTEXT_IN_CONTEXT("menu", "All"));
         }
 
         for (int i = 0; i < 10; ++i)
@@ -285,7 +285,7 @@ void TimeLine::mouseRightDown(wxMouseEvent& event)
             }
         }
 
-        mnuLayer.AppendSubMenu(mnuDelete, "Delete");
+        mnuLayer.AppendSubMenu(mnuDelete, _("Delete"));
         mnuDelete->Connect(wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&TimeLine::OnPopup, nullptr, this);
     }
 
@@ -294,7 +294,7 @@ void TimeLine::mouseRightDown(wxMouseEvent& event)
         mnuLayer.AppendSeparator();
         SongStructureManager& ssm = _sequenceElements->GetSongStructureManager();
 
-        mnuLayer.Append(ID_SONG_ADD_BOUNDARY, "Add Song Structure Boundary Here");
+        mnuLayer.Append(ID_SONG_ADD_BOUNDARY, _("Add Song Structure Boundary Here"));
         mnuLayer.Connect(ID_SONG_ADD_BOUNDARY, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&TimeLine::OnSongStructurePopup, nullptr, this);
 
         // Compute boundary hit tolerance in MS
@@ -306,7 +306,7 @@ void TimeLine::mouseRightDown(wxMouseEvent& event)
         int nearBoundary = ssm.FindNearestBoundary(_rightClickPosition, toleranceMS);
 
         if (nearBoundary >= 0) {
-            mnuLayer.Append(ID_SONG_DELETE_BOUNDARY, "Delete Song Structure Boundary");
+            mnuLayer.Append(ID_SONG_DELETE_BOUNDARY, _("Delete Song Structure Boundary"));
             mnuLayer.Connect(ID_SONG_DELETE_BOUNDARY, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&TimeLine::OnSongStructurePopup, nullptr, this);
         }
 
@@ -328,7 +328,7 @@ void TimeLine::mouseRightDown(wxMouseEvent& event)
                     wxString label = wxString::Format("%s (%s)", wxString::FromUTF8(target.name), timeStr);
                     copySubmenu->Append(ID_SONG_COPY_EFFECTS_BASE + (int)i, label);
                 }
-                mnuLayer.AppendSubMenu(copySubmenu, "Copy Effects to Region");
+                mnuLayer.AppendSubMenu(copySubmenu, _("Copy Effects to Region"));
                 copySubmenu->Connect(wxEVT_COMMAND_MENU_SELECTED,
                     (wxObjectEventFunction)&TimeLine::OnSongStructurePopup, nullptr, this);
             }
@@ -338,22 +338,22 @@ void TimeLine::mouseRightDown(wxMouseEvent& event)
             bool hasSelection = (msCheck && msCheck->PanelEffectGrid &&
                                  msCheck->PanelEffectGrid->GetSelectedEffect() != nullptr);
             wxMenuItem* paletteItem = mnuLayer.Append(ID_SONG_APPLY_PALETTE,
-                "Apply Selected Effect Palette to Region");
+                _("Apply Selected Effect Palette to Region"));
             paletteItem->Enable(hasSelection);
             mnuLayer.Connect(ID_SONG_APPLY_PALETTE, wxEVT_COMMAND_MENU_SELECTED,
                 (wxObjectEventFunction)&TimeLine::OnSongStructurePopup, nullptr, this);
 
             // "Export Song Region as New Sequence"
-            mnuLayer.Append(ID_SONG_EXPORT_REGION, "Export Song Region as New Sequence");
+            mnuLayer.Append(ID_SONG_EXPORT_REGION, _("Export Song Region as New Sequence"));
             mnuLayer.Connect(ID_SONG_EXPORT_REGION, wxEVT_COMMAND_MENU_SELECTED,
                 (wxObjectEventFunction)&TimeLine::OnSongStructurePopup, nullptr, this);
         }
 
         if (ssm.HasRegions()) {
-            mnuLayer.Append(ID_SONG_EXPORT_ALL_REGIONS, "Export All Song Regions as Sequences");
+            mnuLayer.Append(ID_SONG_EXPORT_ALL_REGIONS, _("Export All Song Regions as Sequences"));
             mnuLayer.Connect(ID_SONG_EXPORT_ALL_REGIONS, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&TimeLine::OnSongStructurePopup, nullptr, this);
             mnuLayer.AppendSeparator();
-            mnuLayer.Append(ID_SONG_CLEAR_STRUCTURE, "Clear Song Structure");
+            mnuLayer.Append(ID_SONG_CLEAR_STRUCTURE, _("Clear Song Structure"));
             mnuLayer.Connect(ID_SONG_CLEAR_STRUCTURE, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&TimeLine::OnSongStructurePopup, nullptr, this);
         }
 
@@ -373,12 +373,12 @@ void TimeLine::mouseRightDown(wxMouseEvent& event)
                 viewSubmenu->AppendSeparator();
             }
 
-            viewSubmenu->Append(ID_SONG_VIEW_NEW, "New View...");
-            viewSubmenu->Append(ID_SONG_VIEW_DUPLICATE, "Duplicate Current View...");
+            viewSubmenu->Append(ID_SONG_VIEW_NEW, _("New View..."));
+            viewSubmenu->Append(ID_SONG_VIEW_DUPLICATE, _("Duplicate Current View..."));
 
             if (ssm.GetViewCount() > 0) {
-                viewSubmenu->Append(ID_SONG_VIEW_RENAME, "Rename Current View...");
-                wxMenuItem* delItem = viewSubmenu->Append(ID_SONG_VIEW_DELETE, "Delete Current View");
+                viewSubmenu->Append(ID_SONG_VIEW_RENAME, _("Rename Current View..."));
+                wxMenuItem* delItem = viewSubmenu->Append(ID_SONG_VIEW_DELETE, _("Delete Current View"));
                 if (ssm.GetViewCount() <= 1) {
                     delItem->Enable(false);
                 }
@@ -387,7 +387,7 @@ void TimeLine::mouseRightDown(wxMouseEvent& event)
             viewSubmenu->Connect(wxEVT_COMMAND_MENU_SELECTED,
                 (wxObjectEventFunction)&TimeLine::OnSongStructurePopup, nullptr, this);
 
-            mnuLayer.AppendSubMenu(viewSubmenu, "Song Structure Views");
+            mnuLayer.AppendSubMenu(viewSubmenu, _("Song Structure Views"));
         }
     }
 
@@ -1491,13 +1491,16 @@ void TimeLine::render( wxDC& dc ) {
         // Draw hash marks
         if ((x+mStartPixelOffset)%(PIXELS_PER_MAJOR_HASH/2)==0)
         {
-            dc.DrawLine(x,h - 10,x,h-1);
+            dc.DrawLine(x,h - FromDIP(10),x,h-1);
         }
         // Draw time label
         if((x+mStartPixelOffset)%PIXELS_PER_MAJOR_HASH==0)
         {
             float t = GetTimeMSfromPosition(x+mStartPixelOffset);
-            wxRect r(x-25,h/2-10,50,12);
+            wxRect r(x-FromDIP(25),h/2-FromDIP(10),FromDIP(50),FromDIP(12));
+            if (r.x < 0) {
+                r.x = 0;
+            }
             minutes = t/60000;
             seconds = (t-(minutes*60000))/1000;
             subsecs = t - (minutes*60000 + seconds*1000);
@@ -1913,8 +1916,8 @@ void TimeLine::OnSongStructurePopup(wxCommandEvent& event)
             if (ms && ms->PanelEffectGrid) ms->PanelEffectGrid->Refresh(false);
         }
     } else if (id == ID_SONG_CLEAR_STRUCTURE) {
-        if (wxMessageBox("Are you sure you want to clear all song structure regions?",
-                          "Clear Song Structure", wxYES_NO | wxICON_QUESTION, this) == wxYES) {
+        if (wxMessageBox(_("Are you sure you want to clear all song structure regions?"),
+                          _("Clear Song Structure"), wxYES_NO | wxICON_QUESTION, this) == wxYES) {
             EditSongStructure([](SongStructureManager& m) { m.Clear(); });
             RaiseSequenceChange();
             Refresh(false);
@@ -1948,7 +1951,7 @@ void TimeLine::OnSongStructurePopup(wxCommandEvent& event)
         Refresh(false);
         if (ms && ms->PanelEffectGrid) ms->PanelEffectGrid->Refresh(false);
     } else if (id == ID_SONG_VIEW_NEW) {
-        wxString name = wxGetTextFromUser("Enter name for new view:", "New Song Structure View", "", this);
+        wxString name = wxGetTextFromUser(_("Enter name for new view:"), "New Song Structure View", "", this);
         if (!name.empty()) {
             EditSongStructure([&](SongStructureManager& m) { m.SetActiveView(m.AddView(name.ToStdString())); });
             RaiseSequenceChange();
@@ -1957,7 +1960,7 @@ void TimeLine::OnSongStructurePopup(wxCommandEvent& event)
         }
     } else if (id == ID_SONG_VIEW_DUPLICATE) {
         wxString defaultName = ssm.GetActiveViewName() + " (copy)";
-        wxString name = wxGetTextFromUser("Enter name for duplicated view:",
+        wxString name = wxGetTextFromUser(_("Enter name for duplicated view:"),
             "Duplicate Song Structure View", defaultName, this);
         if (!name.empty()) {
             EditSongStructure([&](SongStructureManager& m) { m.SetActiveView(m.DuplicateView(m.GetActiveViewIndex(), name.ToStdString())); });
@@ -1966,15 +1969,15 @@ void TimeLine::OnSongStructurePopup(wxCommandEvent& event)
             if (ms && ms->PanelEffectGrid) ms->PanelEffectGrid->Refresh(false);
         }
     } else if (id == ID_SONG_VIEW_RENAME) {
-        wxString name = wxGetTextFromUser("Enter new name for current view:",
+        wxString name = wxGetTextFromUser(_("Enter new name for current view:"),
             "Rename Song Structure View", ssm.GetActiveViewName(), this);
         if (!name.empty()) {
             EditSongStructure([&](SongStructureManager& m) { m.RenameView(m.GetActiveViewIndex(), name.ToStdString()); });
             RaiseSequenceChange();
         }
     } else if (id == ID_SONG_VIEW_DELETE) {
-        if (wxMessageBox(wxString::Format("Delete view \"%s\"?", wxString::FromUTF8(ssm.GetActiveViewName())),
-                          "Delete Song Structure View", wxYES_NO | wxICON_QUESTION, this) == wxYES) {
+        if (wxMessageBox(wxString::Format(_("Delete view \"%s\"?"), wxString::FromUTF8(ssm.GetActiveViewName())),
+                          _("Delete Song Structure View"), wxYES_NO | wxICON_QUESTION, this) == wxYES) {
             EditSongStructure([&](SongStructureManager& m) { m.DeleteView(m.GetActiveViewIndex()); });
             RaiseSequenceChange();
             Refresh(false);

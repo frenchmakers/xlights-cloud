@@ -152,7 +152,7 @@ void ColorManagerSettingsPanel::AddButtonsToDialog()
         const long static_text_id = wxNewId();
         const long bitmapbutton_id = wxNewId();
 
-        wxStaticText* txt = new wxStaticText(this, static_text_id, frame->color_mgr.xLights_color[i].display_name, wxDefaultPosition, wxDefaultSize, 0, static_text_id_str);
+        wxStaticText* txt = new wxStaticText(this, static_text_id, wxGetTranslation(frame->color_mgr.xLights_color[i].display_name), wxDefaultPosition, wxDefaultSize, 0, static_text_id_str);
         wxBitmapButton* btn = new wxBitmapButton(this, bitmapbutton_id, wxNullBitmap, wxDefaultPosition, wxDefaultSize, wxBU_AUTODRAW, wxDefaultValidator, bitmapbutton_id_str);
 
         Connect(bitmapbutton_id,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ColorManagerSettingsPanel::ColorButtonSelected);
@@ -211,7 +211,7 @@ void ColorManagerSettingsPanel::RefreshColors()
 }
 
 void ColorManagerSettingsPanel::OnButtonImportClick(wxCommandEvent& event) {
-    wxFileDialog dlg(this, "Import Theme", wxEmptyString, "Colors", "Theme Files (*.xtheme)|*.xtheme|All Files (*.)|*.*", wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+    wxFileDialog dlg(this, _("Import Theme"), wxEmptyString, "Colors", "Theme Files (*.xtheme)|*.xtheme|All Files (*.)|*.*", wxFD_OPEN | wxFD_FILE_MUST_EXIST);
     if (dlg.ShowModal() == wxID_OK) {
         pugi::xml_document themeXml;
         pugi::xml_parse_result result = themeXml.load_file(ToStdString(dlg.GetPath()).c_str());
@@ -230,7 +230,7 @@ void ColorManagerSettingsPanel::OnButtonImportClick(wxCommandEvent& event) {
     }
 }
 void ColorManagerSettingsPanel::OnButtonExportClick(wxCommandEvent& event) {
-    wxFileDialog dlg(this, "Export Theme", wxEmptyString, "Colors", "Theme Files (*.xtheme)|*.xtheme|All Files (*.)|*.*", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+    wxFileDialog dlg(this, _("Export Theme"), wxEmptyString, "Colors", "Theme Files (*.xtheme)|*.xtheme|All Files (*.)|*.*", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
     if (dlg.ShowModal() == wxID_OK) {
         pugi::xml_document themeXml;
         pugi::xml_node root = themeXml.append_child("theme");
@@ -240,7 +240,7 @@ void ColorManagerSettingsPanel::OnButtonExportClick(wxCommandEvent& event) {
     }
 }
 void ColorManagerSettingsPanel::OnButton_ResetClick(wxCommandEvent& event) {
-    if (wxMessageBox("Are you sure you want to reset all colors to the defaults?", "Are you sure?", wxYES_NO | wxCENTER, this) == wxNO) {
+    if (wxMessageBox(_("Are you sure you want to reset all colors to the defaults?"), _("Are you sure?"), wxYES_NO | wxCENTER, this) == wxNO) {
         return;
     }
     frame->color_mgr.ResetDefaults();

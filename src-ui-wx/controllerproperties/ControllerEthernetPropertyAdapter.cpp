@@ -278,9 +278,9 @@ void ControllerEthernetPropertyAdapter::UpdateProperties(wxPropertyGrid* propert
         p->Hide(false);
         p->SetValue(ip);
         if (protocol == OUTPUT_ZCPP || protocol == OUTPUT_DDP) {
-            p->SetHelpString("This must be unique across all controllers.");
+            p->SetHelpString(_("This must be unique across all controllers."));
         } else {
-            p->SetHelpString("This should ideally be unique across all controllers.");
+            p->SetHelpString(_("This should ideally be unique across all controllers."));
         }
     } else {
         p->Hide(true);
@@ -299,7 +299,7 @@ void ControllerEthernetPropertyAdapter::UpdateProperties(wxPropertyGrid* propert
         p->Hide(false);
         p->SetValue(_ethernet.IsManaged());
         if (!_ethernet.IsManaged()) {
-            p->SetHelpString("This controller cannot be made managed until all other controllers with the same IP address are removed.");
+            p->SetHelpString(_("This controller cannot be made managed until all other controllers with the same IP address are removed."));
         } else {
             p->SetHelpString("");
         }
@@ -369,7 +369,7 @@ void ControllerEthernetPropertyAdapter::AddProperties(wxPropertyGrid* propertyGr
     p = propertyGrid->Append(new wxStringProperty("IP Address", "IP", ip));
 
     p = propertyGrid->Append(new wxStringProperty("FPP Proxy IP/Hostname", "FPPProxy", _ethernet.GetControllerFPPProxy()));
-    p->SetHelpString("This is typically the WIFI IP of a FPP instance that bridges two networks.");
+    p->SetHelpString(_("This is typically the WIFI IP of a FPP instance that bridges two networks."));
 
     auto protocols = GetEthernetProtocols(_ethernet);
     p = propertyGrid->Append(new wxEnumProperty("Protocol", "Protocol", protocols, EncodeChoices(protocols, protocol)));
@@ -386,7 +386,7 @@ void ControllerEthernetPropertyAdapter::AddProperties(wxPropertyGrid* propertyGr
     p->SetAttribute("Min", 0);
     p->SetAttribute("Max", 100);
     p->SetEditor("SpinCtrl");
-    p->SetHelpString("Some controllers can receive data from more than one source and will ignore one of the sources where this priority is lower.");
+    p->SetHelpString(_("Some controllers can receive data from more than one source and will ignore one of the sources where this priority is lower."));
 
     p = propertyGrid->Append(new wxStringProperty("Models", "Models", ""));
     p->ChangeFlag(wxPGFlags::ReadOnly, true);
@@ -475,10 +475,10 @@ bool ControllerEthernetPropertyAdapter::HandlePropertyEvent(wxPropertyGridEvent&
         auto protocols = GetEthernetProtocols(_ethernet);
         auto newProtocol = DecodeChoices(protocols, event.GetValue().GetLong());
         if (newProtocol == OUTPUT_ZCPP && _ethernet.GetProtocol() != OUTPUT_ZCPP) {
-            if (wxMessageBox("ZCPP is deprecated and will be removed in a future version.\n\n"
+            if (wxMessageBox(_("ZCPP is deprecated and will be removed in a future version.\n\n"
                              "Please use DDP (preferred) or E1.31 instead.\n\n"
-                             "Are you sure you want to use ZCPP?",
-                             "ZCPP Deprecated", wxICON_WARNING | wxYES_NO | wxNO_DEFAULT) != wxYES) {
+                             "Are you sure you want to use ZCPP?"),
+                             _("ZCPP Deprecated"), wxICON_WARNING | wxYES_NO | wxNO_DEFAULT) != wxYES) {
                 int revert = EncodeChoices(protocols, _ethernet.GetProtocol());
                 if (revert >= 0) {
                     event.GetProperty()->SetValue(wxVariant((long)revert));
@@ -520,7 +520,7 @@ bool ControllerEthernetPropertyAdapter::HandlePropertyEvent(wxPropertyGridEvent&
 
         // Let user stop this if they didnt understand the implications
         if (!forceSizes && !_ethernet.AllSameSize()) {
-            if (wxMessageBox(wxString::Format("Are you sure you want to set all universes to %ld channels?", (long)_ethernet.GetFirstOutput()->GetChannels()), "Confirm resize?", wxICON_QUESTION | wxYES_NO) != wxYES) {
+            if (wxMessageBox(wxString::Format(_("Are you sure you want to set all universes to %ld channels?"), (long)_ethernet.GetFirstOutput()->GetChannels()), _("Confirm resize?"), wxICON_QUESTION | wxYES_NO) != wxYES) {
                 event.GetProperty()->SetValue(wxVariant(true));
                 return true;
             }

@@ -1696,6 +1696,7 @@
     <ClCompile Include="..\src-core\controllers\PowerDMX.cpp" />
     <ClCompile Include="..\src-core\settings\XLightsSettings.cpp" />
     <ClCompile Include="..\src-ui-wx\settings\XLightsConfigAdapter.cpp" />
+    <ClCompile Include="..\src-ui-wx\settings\UILanguage.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\ControllerListPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\ControllerTreeUtils.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\ControllerFullColumnsDialog.cpp" />
@@ -1821,6 +1822,7 @@
     <ClInclude Include="..\src-ui-wx\klightmapper\CustomModelMethodPickerDialog.h" />
     <ClInclude Include="..\src-ui-wx\klightmapper\KLightMapperBridge.h" />
     <ClInclude Include="..\src-ui-wx\shared\utils\Images_png.h" />
+    <ClInclude Include="..\src-ui-wx\shared\utils\Images_png_fr.h" />
     <ClInclude Include="..\src-core\utils\AppCallbacks.h" />
     <ClInclude Include="..\src-core\utils\JobPool.h" />
     <ClInclude Include="..\src-core\utils\LayoutObjectId.h" />
@@ -3544,6 +3546,7 @@
     <ClInclude Include="..\src-core\controllers\PowerDMX.h" />
     <ClInclude Include="..\src-core\settings\XLightsSettings.h" />
     <ClInclude Include="..\src-ui-wx\settings\XLightsConfigAdapter.h" />
+    <ClInclude Include="..\src-ui-wx\settings\UILanguage.h" />
     <ClInclude Include="..\src-ui-wx\layout\ControllerListPanel.h" />
     <ClInclude Include="..\src-ui-wx\layout\ControllerTreeUtils.h" />
     <ClInclude Include="..\src-ui-wx\layout\ControllerFullColumnsDialog.h" />

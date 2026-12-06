@@ -104,7 +104,7 @@ public:
     TimeDisplayControl(wxPanel* parent, wxWindowID id, const wxPoint &pos=wxDefaultPosition,
                        const wxSize &size=wxDefaultSize, long style=0)
     : GRAPHICS_BASE_CLASS(parent, id, pos, size, style, "TimeDisplay") {
-        _time = "Time: 00:00:00";
+        _time = _("Time: 00:00:00").ToStdString();
         _selected = "";
         _fps = "";
         newFontSize = 14;
@@ -164,6 +164,8 @@ public:
         if (!drawingUsingLogicalSize()) {
             h /= GetContentScaleFactor();
         }
+        // On Windows the canvas is in physical pixels: size the text in DIPs.
+        h = ToDIP(h);
         if (h > 50) {
             newFontSize = 14;
         } else if (h > 27) {
@@ -179,14 +181,14 @@ public:
         }
         ctx->SetViewport(0, 0, mWindowWidth, mWindowHeight);
         
-        float fs = translateToBacking(fontSize);
+        float fs = translateToBacking(FromDIP(fontSize));
         if (newFontSize != fontSize || backedFontSize != fs) {
             if (fontTexture) {
                 delete fontTexture;
                 fontTexture = nullptr;
             }
             fontSize = newFontSize;
-            fs = translateToBacking(fontSize);
+            fs = translateToBacking(FromDIP(fontSize));
             backedFontSize = fs;
             const xlFontInfo &fi = xlFontInfo::FindFont((int)fs);
             fontTexture = ctx->createTextureForFont(fi);
@@ -194,7 +196,7 @@ public:
         const xlFontInfo &fi = xlFontInfo::FindFont(fs);
 #define LINEGAP 1.2
         xlVertexTextureAccumulator *vta = ctx->createVertexTextureAccumulator();
-        float x = mapLogicalToAbsolute(5);
+        float x = mapLogicalToAbsolute(FromDIP(5));
         float perLine = fi.getSize() * LINEGAP;
         float y = perLine;
         if (mWindowHeight > (perLine * 3)) {
@@ -331,7 +333,7 @@ MainSequencer::MainSequencer(wxWindow* parent, bool smallWaveform, wxWindowID id
     // Cap the min width so revealing it doesn't widen the View column past what
     // ViewChoice/ViewLabel already require - wxSearchCtrl's natural best size is wider.
     _seqFilterCtrl->SetMinSize(wxSize(FromDIP(1), -1));
-    _seqFilterCtrl->SetDescriptiveText("Filter props...");
+    _seqFilterCtrl->SetDescriptiveText(_("Filter props..."));
     _seqFilterCtrl->ShowCancelButton(true);
     _seqFilterCtrl->Bind(wxEVT_TEXT, &MainSequencer::OnSeqFilterText, this);
     _seqFilterCtrl->Bind(wxEVT_TEXT_ENTER, &MainSequencer::OnSeqFilterEnter, this);
@@ -415,10 +417,10 @@ bool MainSequencer::UpdateTimeDisplay(int time_ms, const std::vector<float> &fps
     int seconds = time / 1000;
     int minutes = seconds / 60;
     seconds = seconds % 60;
-    wxString play_time = wxString::Format("Time: %d:%02d.%02d", minutes, seconds, msec);
+    wxString play_time = wxString::Format(_("Time: %d:%02d.%02d"), minutes, seconds, msec);
     if(mShowAlternateTimingFormat) {
         int totalSeconds = (minutes * 60) + seconds;
-        play_time = wxString::Format("Time: %d.%02ds", totalSeconds, msec);
+        play_time = wxString::Format(_("Time: %d.%02ds"), totalSeconds, msec);
     }
     wxString fpsStr;
     if (!fps.empty()) {
@@ -790,12 +792,12 @@ bool MainSequencer::HandleSequencerKeyBinding(wxKeyEvent& event)
             } else if (type == "INCREASE_SPEED") {
                 float t = xLightsApp::GetFrame()->GetPlaySpeed();
                 xLightsApp::GetFrame()->SetPlaySpeedTo(t + 0.25);
-                xLightsApp::GetFrame()->SetStatusText(wxString::Format("Speed now set %.2f ", t + 0.25));
+                xLightsApp::GetFrame()->SetStatusText(wxString::Format(_("Speed now set %.2f "), t + 0.25));
             } else if (type == "DECREASE_SPEED") {
                 float t = xLightsApp::GetFrame()->GetPlaySpeed();
                 if (t > 0.50) {
                     xLightsApp::GetFrame()->SetPlaySpeedTo(t - 0.25);
-                    xLightsApp::GetFrame()->SetStatusText(wxString::Format("Speed now set %.2f ", t - 0.25));
+                    xLightsApp::GetFrame()->SetStatusText(wxString::Format(_("Speed now set %.2f "), t - 0.25));
                 }
             } else if (type == "PLAY_PRIOR_TAG") {
                 spdlog::debug("play prior tag");
@@ -1375,7 +1377,7 @@ void MainSequencer::UndoOrRedo(bool redo) {
 
 void MainSequencer::SetLargeWaveform()
 {
-    PanelWaveForm->SetWaveFormSize(Waveform::GetLargeSize());
+    PanelWaveForm->SetWaveFormSize(FromDIP(Waveform::GetLargeSize()));
     Layout();
     PanelWaveForm->Refresh();
     timeDisplay->Refresh();
@@ -1383,7 +1385,7 @@ void MainSequencer::SetLargeWaveform()
 
 void MainSequencer::SetSmallWaveform()
 {
-    PanelWaveForm->SetWaveFormSize(Waveform::GetSmallSize());
+    PanelWaveForm->SetWaveFormSize(FromDIP(Waveform::GetSmallSize()));
     Layout();
     PanelWaveForm->Refresh();
     timeDisplay->Refresh();
