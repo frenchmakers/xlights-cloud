@@ -625,7 +625,13 @@
 		<Unit filename="../src-ui-wx/diagnostics/RenderProgressDialog.h" />
 		<Unit filename="../src-ui-wx/media/ResizeImageDialog.cpp" />
 		<Unit filename="../src-ui-wx/media/ResizeImageDialog.h" />
+		<Unit filename="../src-ui-wx/app-shell/CloudBackupDialog.cpp" />
+		<Unit filename="../src-ui-wx/app-shell/CloudRestoreDialog.cpp" />
+		<Unit filename="../src-ui-wx/app-shell/CloudStorageSettings.cpp" />
 		<Unit filename="../src-ui-wx/app-shell/RestoreBackupDialog.cpp" />
+		<Unit filename="../src-ui-wx/app-shell/CloudBackupDialog.h" />
+		<Unit filename="../src-ui-wx/app-shell/CloudRestoreDialog.h" />
+		<Unit filename="../src-ui-wx/app-shell/CloudStorageSettings.h" />
 		<Unit filename="../src-ui-wx/app-shell/RestoreBackupDialog.h" />
 		<Unit filename="../src-ui-wx/app-shell/SaveChangesDialog.cpp" />
 		<Unit filename="../src-ui-wx/app-shell/SaveChangesDialog.h" />
@@ -865,6 +871,10 @@
 		<Unit filename="../src-core/controllers/ExportSettings.h" />
 		<Unit filename="../src-core/controllers/ControllerUploadData.cpp" />
 		<Unit filename="../src-core/controllers/ControllerUploadData.h" />
+		<Unit filename="../src-core/controllers/CloudBoard.cpp" />
+		<Unit filename="../src-core/controllers/CloudBoard.h" />
+		<Unit filename="../src-core/controllers/CloudControllerConfig.cpp" />
+		<Unit filename="../src-core/controllers/CloudControllerConfig.h" />
 		<Unit filename="../src-core/controllers/ESPixelStick.cpp" />
 		<Unit filename="../src-core/controllers/ESPixelStick.h" />
 		<Unit filename="../src-core/controllers/Experience.cpp" />
@@ -873,6 +883,7 @@
 		<Unit filename="../src-core/controllers/FPP.h" />
 		<Unit filename="../src-ui-wx/controllers/FPPConnectDialog.cpp" />
 		<Unit filename="../src-ui-wx/controllers/FPPConnectDialog.h" />
+		<Unit filename="../src-ui-wx/controllers/CloudBoardConnect.h" />
 		<Unit filename="../src-ui-wx/controllers/FPPUploadProgressDialog.cpp" />
 		<Unit filename="../src-ui-wx/controllers/FPPUploadProgressDialog.h" />
 		<Unit filename="../src-core/controllers/Falcon.cpp" />
@@ -1501,7 +1512,9 @@
 		<Unit filename="../src-core/outputs/xxxEthernetOutput.h" />
 		<Unit filename="../src-core/outputs/xxxSerialOutput.cpp" />
 		<Unit filename="../src-core/outputs/xxxSerialOutput.h" />
+		<Unit filename="../src-ui-wx/preferences/CloudStorageSettingsPanel.cpp" />
 		<Unit filename="../src-ui-wx/preferences/BackupSettingsPanel.cpp" />
+		<Unit filename="../src-ui-wx/preferences/CloudStorageSettingsPanel.h" />
 		<Unit filename="../src-ui-wx/preferences/BackupSettingsPanel.h" />
 		<Unit filename="../src-ui-wx/preferences/CheckSequenceSettingsPanel.cpp" />
 		<Unit filename="../src-ui-wx/preferences/CheckSequenceSettingsPanel.h" />
@@ -1617,6 +1630,7 @@
 		<Unit filename="../src-ui-wx/modelproperties/helpers/DmxComponentPropertyHelpers.h" />
 		<Unit filename="../src-ui-wx/controllerproperties/ControllerEthernetPropertyAdapter.cpp" />
 		<Unit filename="../src-ui-wx/controllerproperties/ControllerEthernetPropertyAdapter.h" />
+		<Unit filename="../src-ui-wx/controllerproperties/CloudBoardProperties.h" />
 		<Unit filename="../src-ui-wx/controllerproperties/ControllerNullPropertyAdapter.cpp" />
 		<Unit filename="../src-ui-wx/controllerproperties/ControllerNullPropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/controllerproperties/ControllerPropertyAdapter.cpp" />
@@ -1735,6 +1749,16 @@
 		<Unit filename="../src-ui-wx/shared/utils/xlDisplayInfo.h" />
 		<Unit filename="../src-core/utils/GitUtils.cpp" />
 		<Unit filename="../src-core/utils/GitUtils.h" />
+		<Unit filename="../src-core/utils/S3Client.cpp" />
+		<Unit filename="../src-core/utils/S3Client.h" />
+		<Unit filename="../src-core/utils/Sha256.cpp" />
+		<Unit filename="../src-core/utils/Sha256.h" />
+		<Unit filename="../src-core/utils/CloudBackupStore.cpp" />
+		<Unit filename="../src-core/utils/CloudBackupStore.h" />
+		<Unit filename="../src-core/utils/ReadyToPlay.cpp" />
+		<Unit filename="../src-core/utils/ReadyToPlay.h" />
+		<Unit filename="../src-core/utils/ShowArchiver.cpp" />
+		<Unit filename="../src-core/utils/ShowArchiver.h" />
 		<Unit filename="../src-core/utils/CurlManager.cpp" />
 		<Unit filename="../src-core/utils/CurlManager.h" />
 		<Unit filename="../src-core/utils/FloatChecks.h" />

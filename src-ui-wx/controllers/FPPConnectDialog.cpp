@@ -42,6 +42,7 @@
 #include "controllers/Falcon.h"
 #include "controllers/Experience.h"
 #include "controllers/PowerDMX.h"
+#include "controllers/CloudBoardConnect.h"
 #include <algorithm>
 #include <iterator>
 #include <memory>
@@ -460,7 +461,7 @@ void FPPConnectDialog::OnCapePopupClick(wxCommandEvent& event)
     int row = 0;
     for (const auto& inst : instances) {
         std::string l = inst->hostName + " - " + inst->ipAddress;
-        if (inst->fppType == FPP_TYPE::FPP) {
+        if (inst->UsesFPPFileApi()) {
             if (inst->supportedForFPPConnect()) {
                 std::string rowStr = std::to_string(row);
                 if (event.GetId() == ID_POPUP_MNU_SELECT_ALL) {
@@ -497,7 +498,7 @@ void FPPConnectDialog::OnUploadPopupClick(wxCommandEvent& event) {
       int row = 0;
       for (const auto& inst : instances) {
           std::string l = inst->hostName + " - " + inst->ipAddress;
-          if (inst->fppType == FPP_TYPE::FPP) {
+          if (inst->UsesFPPFileApi()) {
               if (inst->supportedForFPPConnect()) {
                   std::string rowStr = std::to_string(row);
                   if (event.GetId() == ID_POPUP_MNU_SELECT_ALL) {
@@ -531,7 +532,7 @@ void FPPConnectDialog::SelectIPsWithSubnet() {
     std::string const& subnet = dlg.GetStringSelection();
     int row { 0 };
     for (const auto& inst : instances) {
-        if (inst->fppType == FPP_TYPE::FPP) {
+        if (inst->UsesFPPFileApi()) {
             if (inst->supportedForFPPConnect()) {
                 std::string rowStr = std::to_string(row);
                 if (ip_utils::IsInSameSubnet(subnet, inst->ipAddress)) {
@@ -556,7 +557,7 @@ void FPPConnectDialog::OnMediaPopupClick(wxCommandEvent& event) {
     int row = 0;
     for (const auto& inst : instances) {
         std::string l = inst->hostName + " - " + inst->ipAddress;
-        if (inst->fppType == FPP_TYPE::FPP) {
+        if (inst->UsesFPPFileApi()) {
             if (inst->supportedForFPPConnect()) {
                 std::string rowStr = std::to_string(row);
                 if (event.GetId() == ID_POPUP_MNU_DESELECT_ALL) {
@@ -655,7 +656,7 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
         wxWindow* fseqWidget = nullptr;
         int fseqBorder = 1;
         //FSEQ Type listbox
-        if (inst->fppType == FPP_TYPE::FPP) {
+        if (inst->UsesFPPFileApi()) {
             if (!inst->supportedForFPPConnect()) {
                 doUploadCheckbox->SetValue(false);
                 doUploadCheckbox->Enable(false);
@@ -674,7 +675,7 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
                 Choice1->Append(_("V2 zstd"));
                 Choice1->Append(_("V2 Sparse/zstd"));
                 Choice1->Append(_("V2 Sparse/Uncompressed"));
-                Choice1->SetSelection(inst->mode == "master" ? 1 : 2);
+                Choice1->SetSelection(inst->mode == "master" || inst->fppType == FPP_TYPE::CLOUDBOARD ? 1 : 2);
                 fseqWidget = Choice1;
                 fseqBorder = 0;
             }
@@ -769,6 +770,8 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
                 playlistWidget = new wxStaticText(FPPInstanceList, wxID_ANY, "");
             }
 
+        } else if (inst->fppType == FPP_TYPE::CLOUDBOARD) {
+            CloudBoardConnect::AddRowWidgets(FPPInstanceList, inst, MEDIA_COL + rowStr, PLAYLIST_COL + rowStr, mediaWidget, playlistWidget, playlistExpands);
         } else if (inst->fppType == FPP_TYPE::FALCONV4V5) {
             // this probably needs to be moved as this is not really a zlib thing but only the falcons end up here today so I am going to put it here for now
             wxCheckBox *CheckBox1 = new wxCheckBox(FPPInstanceList, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, MEDIA_COL + rowStr);
@@ -1631,7 +1634,7 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                         int fseqversion{ 1 };
                         FSEQFile::CompressionType cType{ FSEQFile::CompressionType::none };
                         bool sparse{ false };
-                        if (inst->fppType == FPP_TYPE::FPP || inst->fppType == FPP_TYPE::FALCONV4V5 || inst->fppType == FPP_TYPE::GENIUS || inst->fppType == FPP_TYPE::POWERDMX) {
+                        if (inst->UsesFPPFileApi() || inst->fppType == FPP_TYPE::FALCONV4V5 || inst->fppType == FPP_TYPE::GENIUS || inst->fppType == FPP_TYPE::POWERDMX) {
                             std::tie(fseqversion, cType, sparse) = DecodeFSEQVersionAndCompression(GetChoiceValue(FSEQ_COL + rowStr));
                         } else {
                             fseqversion = 2;
@@ -1920,13 +1923,16 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
     wxString failedUploadsList;
     for (const auto& inst : instances) {
         std::string rowStr = std::to_string(row);
-        if (inst->fppType == FPP_TYPE::FPP) {
+        if (inst->UsesFPPFileApi()) {
             if (!cancelled && doUpload[row]) {
                 std::string playlist = GetChoiceValue(PLAYLIST_COL + rowStr);
                 if (playlist != "") {
                     cancelled |= inst->UploadPlaylist(playlist);
                 }
-                inst->Restart(true);
+                // a cloud board restarts by itself once it has the playlist
+                if (inst->fppType == FPP_TYPE::FPP) {
+                    inst->Restart(true);
+                }
             }
         }
         if (!inst->messages.empty()) {
@@ -2083,8 +2089,8 @@ void FPPConnectDialog::SaveSettings(bool onlyInsts)
         if (GetCheckValue(MEDIA_COL + rowStr) != false || config->Read("FPPConnectUploadMedia_" + keyPostfx, &bval)) {
             config->Write("FPPConnectUploadMedia_" + keyPostfx, GetCheckValue(MEDIA_COL + rowStr));
         }
-        if (inst->fppType == FPP_TYPE::FPP && inst->supportedForFPPConnect()) {
-            if (GetChoiceValueIndex(FSEQ_COL + rowStr) != 2 || config->Read("FPPConnectUploadFSEQType_" + keyPostfx, &lval)) {
+        if (inst->UsesFPPFileApi() && inst->supportedForFPPConnect()) {
+            if (GetChoiceValueIndex(FSEQ_COL + rowStr) != (inst->fppType == FPP_TYPE::CLOUDBOARD ? 1 : 2) || config->Read("FPPConnectUploadFSEQType_" + keyPostfx, &lval)) {
                 config->Write("FPPConnectUploadFSEQType_" + keyPostfx, GetChoiceValueIndex(FSEQ_COL + rowStr));
             }
         } else if (inst->fppType == FPP_TYPE::FALCONV4V5) {
@@ -2146,7 +2152,7 @@ void FPPConnectDialog::ApplySavedHostSettings()
                 SetCheckValue(CHECK_COL + rowStr, bval);
                 inst->upload = bval;
             }
-            if ((inst->fppType == FPP_TYPE::FPP || inst->fppType == FPP_TYPE::FALCONV4V5) && config->Read("FPPConnectUploadFSEQType_" + key, &lval)) {
+            if ((inst->UsesFPPFileApi() || inst->fppType == FPP_TYPE::FALCONV4V5) && config->Read("FPPConnectUploadFSEQType_" + key, &lval)) {
                 SetChoiceValueIndex(FSEQ_COL + rowStr, lval);
             }
             if (config->Read("FPPConnectUploadMedia_" + key, &bval)) {

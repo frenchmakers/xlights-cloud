@@ -66,6 +66,7 @@
 #include "controllers/ESPixelStick.h"
 #include "controllers/HinksPix.h"
 #include "controllers/AlphaPix.h"
+#include "controllers/CloudControllerConfig.h"
 #include "controllers/ControllerCaps.h"
 #include "controllers/ControllerUploadData.h"
 #include "controllers/FPPConnectDialog.h"
@@ -1567,6 +1568,10 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
         }
 
         ControllerEthernet *it = discovered->controller;
+        if (CloudControllerConfig::AdoptDiscoveredBoard(&_outputManager, it, isPingable[it->GetIP()])) {
+            found = true;
+            continue;
+        }
         auto c = _outputManager.GetControllers(it->GetIP());
         if (c.size() == 0) {
             bool updated = false;

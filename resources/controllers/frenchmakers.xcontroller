@@ -1,0 +1,98 @@
+<Vendor Name="FrenchMakers">
+	<!-- xLights Cloud boards: they download the show and their output
+	     configuration from the cloud bucket, take DDP or E1.31 (unicast; the FRH753 also
+	     joins multicast universes 1-160) live, and accept the
+	     same configuration over HTTP (Upload Outputs, driver CloudBoard). -->
+	<Controller Name="FRF407">
+		<Variant Name="6 Ports" ID="STM32CloudPixel6">
+			<!-- Shows saved before the rename still open. -->
+			<AltNames>
+				<AltName>STM32 Cloud Pixel</AltName>
+			</AltNames>
+			<MaxPixelPort>6</MaxPixelPort>
+			<MaxSerialPort>1</MaxSerialPort>
+			<MaxPixelPortChannels>3900</MaxPixelPortChannels>
+			<MaxSerialPortChannels>512</MaxSerialPortChannels>
+			<SupportsUpload/>
+			<SupportsAutoLayout/>
+			<SupportsDefaultBrightness/>
+			<SupportsDefaultGamma/>
+			<SupportsPixelPortBrightness/>
+			<SupportsPixelPortGamma/>
+			<SupportsPixelPortColourOrder/>
+			<SupportsPixelPortNullPixels/>
+			<SupportsPixelPortEndNullPixels/>
+			<SupportsPixelPortGrouping/>
+			<SupportsPixelPortDirection/>
+			<PixelProtocols>
+				<Protocol>ws2811</Protocol>
+			</PixelProtocols>
+			<SerialProtocols>
+				<Protocol>dmx</Protocol>
+			</SerialProtocols>
+			<InputProtocols>
+				<Protocol>ddp</Protocol>
+				<Protocol>e131</Protocol>
+			</InputProtocols>
+			<PreferredInputProtocol>DDP</PreferredInputProtocol>
+			<MaxInputUniverses>32</MaxInputUniverses>
+			<DDPStartsAtOne/>
+			<ConfigDriver>FrenchMakers</ConfigDriver>
+		</Variant>
+	</Controller>
+	<Controller Name="FRH753">
+		<!-- One firmware: using a port above 16 caps every port at 800 pixels. -->
+		<Variant Name="16 Ports" ID="FRH753-16">
+			<MaxPixelPort>16</MaxPixelPort>
+			<MaxPixelPortChannels>3900</MaxPixelPortChannels>
+			<SupportsUpload/>
+			<SupportsAutoLayout/>
+			<SupportsDefaultBrightness/>
+			<SupportsDefaultGamma/>
+			<SupportsPixelPortBrightness/>
+			<SupportsPixelPortGamma/>
+			<SupportsPixelPortColourOrder/>
+			<SupportsPixelPortNullPixels/>
+			<SupportsPixelPortEndNullPixels/>
+			<SupportsPixelPortGrouping/>
+			<SupportsPixelPortDirection/>
+			<PixelProtocols>
+				<Protocol>ws2811</Protocol>
+			</PixelProtocols>
+			<InputProtocols>
+				<Protocol>ddp</Protocol>
+				<Protocol>e131</Protocol>
+			</InputProtocols>
+			<PreferredInputProtocol>DDP</PreferredInputProtocol>
+			<MaxInputUniverses>160</MaxInputUniverses>
+			<DDPStartsAtOne/>
+			<ConfigDriver>FrenchMakers</ConfigDriver>
+		</Variant>
+		<Variant Name="32 Ports" ID="FRH753-32">
+			<MaxPixelPort>32</MaxPixelPort>
+			<MaxPixelPortChannels>2400</MaxPixelPortChannels>
+			<SupportsUpload/>
+			<SupportsAutoLayout/>
+			<SupportsDefaultBrightness/>
+			<SupportsDefaultGamma/>
+			<SupportsPixelPortBrightness/>
+			<SupportsPixelPortGamma/>
+			<SupportsPixelPortColourOrder/>
+			<SupportsPixelPortNullPixels/>
+			<SupportsPixelPortEndNullPixels/>
+			<SupportsPixelPortGrouping/>
+			<SupportsPixelPortDirection/>
+			<PixelProtocols>
+				<Protocol>ws2811</Protocol>
+			</PixelProtocols>
+			<InputProtocols>
+				<Protocol>ddp</Protocol>
+				<Protocol>e131</Protocol>
+			</InputProtocols>
+			<PreferredInputProtocol>DDP</PreferredInputProtocol>
+			<MaxInputUniverses>160</MaxInputUniverses>
+			<DDPStartsAtOne/>
+			<ConfigDriver>FrenchMakers</ConfigDriver>
+		</Variant>
+	</Controller>
+</Vendor>

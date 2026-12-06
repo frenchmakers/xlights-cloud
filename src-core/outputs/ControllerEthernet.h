@@ -38,6 +38,8 @@ protected:
     int _version = 1;
     bool _managed = true;
     std::string _fppProxy;
+    // A cloud board's identifier, which stays when the controller is renamed.
+    std::string _boardId;
     bool _expanded = false;
     bool _universePerString = false;
     std::future<Output::PINGSTATE> _asyncPing;
@@ -82,6 +84,9 @@ public:
 
     bool IsForcingSizes() const { return _forceSizes; }
     void SetManaged(bool managed) { if (_managed != managed) { _managed = managed; _dirty = true; } }
+
+    const std::string& GetBoardId() const { return _boardId; }
+    void SetBoardId(const std::string& boardId) { if (_boardId != boardId) { _boardId = boardId; _dirty = true; } }
 
     bool IsUniversePerString() const { return _universePerString; }
     void SetUniversePerString(bool ups);

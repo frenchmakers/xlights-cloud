@@ -8,6 +8,9 @@
 #ifndef _WIN32
 
 #include "test_fpp3_common.h"
+#include "controllers/CloudControllerConfig.h"
+#include "outputs/ControllerEthernet.h"
+#include "outputs/DDPOutput.h"
 
 #include <cstring>
 
@@ -441,6 +444,135 @@ TEST_CASE("FPP controller seeding lists the configured addresses", "[fpp3][disco
     Discovery d(&om);
     FPP::FinishControllerSeeding(d, seeded);
     CHECK(d.GetResults().empty());
+}
+
+TEST_CASE("FPP ping from an xLights Cloud board makes a FrenchMakers DDP controller", "[fpp3][discovery][ping]") {
+    InitLoggers();
+    FppServer srv;
+    OutputManager om;
+    Discovery d(&om);
+    auto cb = StartSingle(d, srv.Address());
+    const uint8_t ip[4] = { 192, 0, 2, 50 };
+    Ping p(ip, CloudControllerConfig::FPP_TYPE_ID, "frenchmakers", 2);
+    strcpy((char*)&p.b[125], "STM32F407 board");
+    strcpy((char*)&p.b[166], "0-1151");
+    p.Uuid("STM32-0123456789AB");
+    cb(p.b, 7 + 294 + 65, "192.0.2.50");
+    auto* r = d.FindByIp("192.0.2.50");
+    REQUIRE(r != nullptr);
+    CHECK(r->typeId == 0xC5);
+    CHECK(r->mode == "player");
+    CHECK(r->uuid == "STM32-0123456789AB");
+    REQUIRE(r->controller != nullptr);
+    CHECK(r->controller->GetBoardId().empty());
+    CHECK(r->controller->GetName() == "frenchmakers");
+    CHECK(r->controller->GetProtocol() == OUTPUT_DDP);
+    CHECK(r->controller->GetVendor() == "FrenchMakers");
+    CHECK(r->controller->GetModel() == "FRF407");
+    CHECK(r->controller->GetVariant() == "6 Ports");
+    CHECK(r->controller->GetChannels() == 1152);
+    CHECK(r->controller->IsAutoLayout());
+    auto* ddp = dynamic_cast<DDPOutput*>(r->controller->GetOutputs().front());
+    REQUIRE(ddp != nullptr);
+    CHECK_FALSE(ddp->IsKeepChannelNumbers());
+    // the board answers no FPP HTTP API: the ping alone must not probe it
+    d.Close(true);
+    CHECK_FALSE(srv.Has("GET", "/api/channel/output/co-pixelStrings"));
+}
+
+TEST_CASE("FPP ping from an FRH753 board picks its model and keeps the variant chosen", "[fpp3][discovery][ping]") {
+    InitLoggers();
+    FppServer srv;
+    OutputManager om;
+    Discovery d(&om);
+    auto cb = StartSingle(d, srv.Address());
+    const uint8_t ip[4] = { 192, 0, 2, 53 };
+    Ping p(ip, CloudControllerConfig::FPP_TYPE_ID, "FRH753", 2);
+    strcpy((char*)&p.b[125], "FRH753");
+    strcpy((char*)&p.b[166], "0-2399");
+    cb(p.b, 7 + 294 + 65, "192.0.2.53");
+    auto* r = d.FindByIp("192.0.2.53");
+    REQUIRE(r != nullptr);
+    REQUIRE(r->controller != nullptr);
+    CHECK(r->controller->GetVendor() == "FrenchMakers");
+    CHECK(r->controller->GetModel() == "FRH753");
+    CHECK(r->controller->GetVariant() == "16 Ports");
+    d.Close(true);
+}
+
+TEST_CASE("FPP ping from a cloud board records its board identifier", "[fpp3][discovery][ping]") {
+    InitLoggers();
+    FppServer srv;
+    OutputManager om;
+    Discovery d(&om);
+    auto cb = StartSingle(d, srv.Address());
+    const uint8_t ip[4] = { 192, 0, 2, 55 };
+    Ping p(ip, CloudControllerConfig::FPP_TYPE_ID, "jardin", 2);
+    p.Uuid("frh753-a1b2c3");
+    cb(p.b, 7 + 294 + 65, "192.0.2.55");
+    auto* r = d.FindByIp("192.0.2.55");
+    REQUIRE(r != nullptr);
+    REQUIRE(r->controller != nullptr);
+    CHECK(r->controller->GetName() == "jardin");
+    CHECK(r->controller->GetBoardId() == "FRH753-A1B2C3");
+    // no model in the ping: the identifier names it
+    CHECK(r->controller->GetModel() == "FRH753");
+    CHECK(r->controller->GetVariant() == "16 Ports");
+    d.Close(true);
+}
+
+// Discovery works on its own copy; Setup keeps the controller already at that IP.
+TEST_CASE("Rediscovering a cloud board leaves the show's 32 ports controller alone", "[fpp3][discovery][ping]") {
+    InitLoggers();
+    for (const char* pingModel : { "FRH753", "STM32H753 board", "" }) {
+        INFO(pingModel);
+        FppServer srv;
+        OutputManager om;
+        auto* ctl = new ControllerEthernet(&om, false);
+        ctl->SetName("FRH753");
+        ctl->SetIP("192.0.2.54");
+        ctl->SetProtocol(OUTPUT_DDP);
+        ctl->SetVendor(CloudControllerConfig::VENDOR);
+        ctl->SetModel(CloudControllerConfig::H753_MODEL);
+        ctl->SetVariant("32 Ports");
+        om.AddController(ctl);
+        om.SomethingChanged();
+        Discovery d(&om);
+        auto cb = StartSingle(d, srv.Address());
+        const uint8_t ip[4] = { 192, 0, 2, 54 };
+        Ping p(ip, CloudControllerConfig::FPP_TYPE_ID, "FRH753", 2);
+        strcpy((char*)&p.b[125], pingModel);
+        cb(p.b, 7 + 294 + 65, "192.0.2.54");
+        auto* r = d.FindByIp("192.0.2.54");
+        REQUIRE(r != nullptr);
+        REQUIRE(r->controller != nullptr);
+        CHECK(r->controller != ctl);
+        CHECK(r->controller->GetModel() == (std::string(pingModel).empty() ? "FRF407" : "FRH753"));
+        CHECK(ctl->GetModel() == "FRH753");
+        CHECK(ctl->GetVariant() == "32 Ports");
+        d.Close(true);
+    }
+}
+
+TEST_CASE("An xLights Cloud board is offered to FPP Connect as a cloud board", "[fpp3][discovery][map]") {
+    InitLoggers();
+    OutputManager om;
+    Discovery d(&om);
+    // no FPP HTTP API, and a version that would be too old for a real FPP
+    auto* r = Result(d, "192.0.2.51", CloudControllerConfig::FPP_TYPE_ID, false, "player");
+    r->hostname = "frenchmakers";
+    r->majorVersion = 1;
+    Result(d, "192.0.2.52", CloudControllerConfig::FPP_TYPE_ID, false, "bridge");
+    std::list<FPP*> instances;
+    FPP::MapToFPPInstances(d, instances, &om);
+    REQUIRE(instances.size() == 1);
+    CHECK(instances.front()->ipAddress == "192.0.2.51");
+    CHECK(instances.front()->fppType == FPP_TYPE::CLOUDBOARD);
+    CHECK(instances.front()->supportedForFPPConnect());
+    for (auto* i : instances) {
+        delete i;
+    }
+    d.Close(true);
 }
 
 #endif
