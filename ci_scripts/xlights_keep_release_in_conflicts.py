@@ -6,20 +6,19 @@
 
 Used by the xLights Cloud workflow when the xLights team changed, after the
 release tag, lines that the branch also changes. Keeping the release's lines
-there is safe when the branch's side of every conflict only holds the
-translation (or code the branch got from the official master): those texts
-stay in English in that build and the rest applies as usual.
+there is safe only when the branch's side of every conflict is the official
+code (from the official master) with at most texts marked for translation:
+those texts stay in English in that build and the rest applies as usual.
 
---check lists the conflicts whose branch side contains a line added by one of
-the branch's own commits other than the translation ones (cloud backup and
-other features), and exits with 1 if there is any: those must be fixed by
-hand. It does not change the files.
+--check lists the conflicts whose branch side holds any other line (cloud
+backup, the language choice, code the translation needs such as
+GetEnglishSelection...), and exits with 1 if there is any: those must be fixed
+by hand. <head> is kept for the workflow's call and not used. It does not
+change the files.
 """
 import re
 import subprocess
 import sys
-
-TRANSLATION_SUBJECT = re.compile(r"^(French translation|Translation (tools|docs))")
 
 
 def conflict_blocks(lines):
@@ -71,25 +70,20 @@ def git(*args):
                           encoding="utf-8", errors="replace").stdout
 
 
-def feature_lines(base, head, path):
-    """Lines added to path by the branch's own non-translation commits."""
-    added = set()
-    for entry in git("log", "--no-merges", "--format=%H %s", f"{base}..{head}", "--", path).splitlines():
-        sha, _, subject = entry.partition(" ")
-        if TRANSLATION_SUBJECT.match(subject):
-            continue
-        for line in git("show", "--format=", "--unified=0", sha, "--", path).splitlines():
-            if line.startswith("+") and not line.startswith("+++"):
-                text = line[1:].strip()
-                if len(text) > 3:
-                    added.add(text)
-    # A line the official file already has ("return;", "}" ...) says nothing
-    # about whose side a conflict is.
+TRANSLATED = re.compile(r'\b(?:_|wxTRANSLATE|wxGetTranslation)\(\s*("(?:[^"\\]|\\.)*")\s*\)')
+
+
+def untranslated(line):
+    """The line with _("...") / wxTRANSLATE("...") reduced to "..."."""
+    return TRANSLATED.sub(lambda m: m.group(1), line.strip())
+
+
+def official_lines(base, path):
+    """Lines of the official file the branch starts from."""
     try:
-        official = {l.strip() for l in git("show", f"{base}:{path}").splitlines()}
+        return {l.strip() for l in git("show", f"{base}:{path}").splitlines()}
     except subprocess.CalledProcessError:
-        official = set()
-    return added - official
+        return set()
 
 
 def check(base, head, paths):
@@ -97,9 +91,9 @@ def check(base, head, paths):
     for path in paths:
         with open(path, encoding="utf-8", newline="") as f:
             lines = f.read().splitlines(keepends=True)
-        added = feature_lines(base, head, path)
+        official = official_lines(base, path)
         for start, _ours, theirs in conflict_blocks(lines):
-            hit = [t.strip() for t in theirs if t.strip() in added]
+            hit = [t.strip() for t in theirs if t.strip() and untranslated(t) not in official]
             if hit:
                 problems.append(f"{path}:{start}: {hit[0][:120]}")
     for p in problems:
