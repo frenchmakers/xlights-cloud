@@ -26,10 +26,8 @@
 #include "../outputs/ControllerEthernet.h"
 #include "../outputs/Output.h"
 #include "../outputs/OutputManager.h"
-#include "../utils/ip_utils.h"
 #include "../utils/string_utils.h"
 
-#include <log.h>
 
 namespace CloudControllerConfig {
 
@@ -46,15 +44,10 @@ void SetUpDiscovered(DiscoveredData* inst, bool created) {
     if (c->GetProtocol() != OUTPUT_DDP) {
         c->SetProtocol(OUTPUT_DDP);
     }
-    // Older firmware sends a uuid that is not a board identifier.
-    std::string boardId = NormalizeBoardId(inst->uuid);
-    if (IsValidBoardId(boardId)) {
-        c->SetBoardId(boardId);
-    }
     // A board already identified keeps its variant.
     std::string board = BoardModelFromPing(inst->platformModel);
     if (board.empty()) {
-        board = BoardModelFromId(c->GetBoardId());
+        board = BoardModelFromId(NormalizeBoardId(inst->uuid));
     }
     bool ours = c->GetVendor() == VENDOR;
     if (!ours || (!board.empty() && c->GetModel() != board)) {
@@ -127,37 +120,12 @@ std::string BoardModelFromId(const std::string& boardId) {
     return IsValidBoardId(boardId) ? boardId.substr(0, boardId.find('-')) : std::string();
 }
 
-ControllerEthernet* FindByBoardId(OutputManager* om, const std::string& boardId, const Controller* except) {
-    if (om == nullptr || boardId.empty()) {
-        return nullptr;
+std::string BoardIdOf(const ControllerEthernet* controller) {
+    if (controller == nullptr) {
+        return {};
     }
-    for (Controller* c : om->GetControllers()) {
-        auto* eth = dynamic_cast<ControllerEthernet*>(c);
-        if (eth != nullptr && eth != except && eth->GetBoardId() == boardId) {
-            return eth;
-        }
-    }
-    return nullptr;
-}
-
-ControllerEthernet* AdoptDiscoveredBoard(OutputManager* om, const ControllerEthernet* discovered, bool pingable) {
-    if (om == nullptr || discovered == nullptr || discovered->GetBoardId().empty()) {
-        return nullptr;
-    }
-    if (ControllerEthernet* known = FindByBoardId(om, discovered->GetBoardId(), discovered)) {
-        if (pingable && known->GetIP() != discovered->GetIP() && ip_utils::IsIPValid(known->GetIP())) {
-            spdlog::debug("[Discovery] Board {} moved from {} to {}", discovered->GetBoardId(), known->GetIP(), discovered->GetIP());
-            known->SetIP(discovered->GetIP());
-        }
-        return known;
-    }
-    auto atIp = om->GetControllers(discovered->GetIP());
-    atIp.remove(const_cast<ControllerEthernet*>(discovered));
-    if (atIp.size() == 1 && IsCloudController(atIp.front()) && atIp.front()->GetBoardId().empty()) {
-        atIp.front()->SetBoardId(discovered->GetBoardId());
-        return atIp.front();
-    }
-    return nullptr;
+    std::string id = NormalizeBoardId(controller->GetUUID());
+    return IsValidBoardId(id) ? id : std::string();
 }
 
 std::string ObjectKey(const std::string& controllerName) {
@@ -315,19 +283,15 @@ std::vector<File> BuildAll(OutputManager* om, ModelManager* mm, int frameMs) {
         File f;
         f.controller = c->GetName();
         if (auto* eth = dynamic_cast<ControllerEthernet*>(c)) {
-            f.board = eth->GetBoardId();
+            f.board = BoardIdOf(eth);
         }
         f.key = ObjectKey(c->GetName());
         f.startChannel = (uint32_t)std::max<int32_t>(1, c->GetStartChannel());
         f.channels = (uint32_t)std::max<int32_t>(0, c->GetChannels());
-        if (!f.board.empty() && !IsValidBoardId(f.board)) {
-            f.error = "The board identifier " + f.board + " is not of the form " + c->GetModel() + "-XXXXXX.";
-        } else {
-            f.json = Build(c, om, mm, f.error, frameMs, &f.warnings, &f.timing);
-            std::string model = BoardModelFromId(f.board);
-            if (!model.empty() && model != c->GetModel()) {
-                f.warnings.push_back("The board " + f.board + " is an " + model + ", but the controller is set to " + c->GetModel() + ".");
-            }
+        f.json = Build(c, om, mm, f.error, frameMs, &f.warnings, &f.timing);
+        std::string model = BoardModelFromId(f.board);
+        if (!model.empty() && model != c->GetModel()) {
+            f.warnings.push_back("The board " + f.board + " is an " + model + ", but the controller is set to " + c->GetModel() + ".");
         }
         files.push_back(std::move(f));
     }

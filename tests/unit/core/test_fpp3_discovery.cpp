@@ -464,7 +464,6 @@ TEST_CASE("FPP ping from an xLights Cloud board makes a FrenchMakers DDP control
     CHECK(r->mode == "player");
     CHECK(r->uuid == "STM32-0123456789AB");
     REQUIRE(r->controller != nullptr);
-    CHECK(r->controller->GetBoardId().empty());
     CHECK(r->controller->GetName() == "frenchmakers");
     CHECK(r->controller->GetProtocol() == OUTPUT_DDP);
     CHECK(r->controller->GetVendor() == "FrenchMakers");
@@ -500,7 +499,7 @@ TEST_CASE("FPP ping from an FRH753 board picks its model and keeps the variant c
     d.Close(true);
 }
 
-TEST_CASE("FPP ping from a cloud board records its board identifier", "[fpp3][discovery][ping]") {
+TEST_CASE("FPP ping from a cloud board is named by its board identifier", "[fpp3][discovery][ping]") {
     InitLoggers();
     FppServer srv;
     OutputManager om;
@@ -514,7 +513,7 @@ TEST_CASE("FPP ping from a cloud board records its board identifier", "[fpp3][di
     REQUIRE(r != nullptr);
     REQUIRE(r->controller != nullptr);
     CHECK(r->controller->GetName() == "jardin");
-    CHECK(r->controller->GetBoardId() == "FRH753-A1B2C3");
+    CHECK(r->uuid == "frh753-a1b2c3");
     // no model in the ping: the identifier names it
     CHECK(r->controller->GetModel() == "FRH753");
     CHECK(r->controller->GetVariant() == "16 Ports");

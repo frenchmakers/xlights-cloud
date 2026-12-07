@@ -1678,7 +1678,6 @@
 		<Unit filename="../src-ui-wx/modelproperties/helpers/DmxComponentPropertyHelpers.h" />
 		<Unit filename="../src-ui-wx/controllerproperties/ControllerEthernetPropertyAdapter.cpp" />
 		<Unit filename="../src-ui-wx/controllerproperties/ControllerEthernetPropertyAdapter.h" />
-		<Unit filename="../src-ui-wx/controllerproperties/CloudBoardProperties.h" />
 		<Unit filename="../src-ui-wx/controllerproperties/ControllerNullPropertyAdapter.cpp" />
 		<Unit filename="../src-ui-wx/controllerproperties/ControllerNullPropertyAdapter.h" />
 		<Unit filename="../src-ui-wx/controllerproperties/ControllerPropertyAdapter.cpp" />

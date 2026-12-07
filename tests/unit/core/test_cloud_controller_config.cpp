@@ -457,31 +457,15 @@ TEST_CASE("Board identifiers are the model and 6 hex digits", "[controllers][clo
     CHECK(BoardModelFromId("STM32-0123456789AB").empty());
 }
 
-TEST_CASE("The board identifier is saved with the controller and survives a rename", "[controllers][cloud][board]") {
+TEST_CASE("The board identifier is read from the device id discovery recorded", "[controllers][cloud][board]") {
     CloudShow show;
-    pugi::xml_document doc;
-    auto root = doc.append_child("Networks");
-    show.ctl->Save(root);
-    CHECK(root.first_child().attribute("BoardId").empty());
-
-    show.ctl->SetBoardId("FRF407-A1B2C3");
-    show.ctl->SetName("jardin");
-    pugi::xml_document doc2;
-    auto root2 = doc2.append_child("Networks");
-    show.ctl->Save(root2);
-    CHECK(std::string(root2.first_child().attribute("BoardId").as_string()) == "FRF407-A1B2C3");
-    Controller* c = Controller::Create(&show.om, root2.first_child(), "");
-    auto* eth = dynamic_cast<ControllerEthernet*>(c);
-    REQUIRE(eth != nullptr);
-    CHECK(eth->GetName() == "jardin");
-    CHECK(eth->GetBoardId() == "FRF407-A1B2C3");
-
-    std::unique_ptr<Controller> copy(show.ctl->Copy(&show.om));
-    CHECK(dynamic_cast<ControllerEthernet*>(copy.get())->GetBoardId() == "FRF407-A1B2C3");
-    ControllerEthernet other(&show.om, false);
-    CHECK(other.UpdateFrom(show.ctl));
-    CHECK(other.GetBoardId() == "FRF407-A1B2C3");
-    delete c;
+    CHECK(CloudControllerConfig::BoardIdOf(show.ctl).empty());
+    show.ctl->SetUUID("frh753-a1b2c3");
+    CHECK(CloudControllerConfig::BoardIdOf(show.ctl) == "FRH753-A1B2C3");
+    // older firmware sends a uuid that is not a board identifier
+    show.ctl->SetUUID("STM32-0123456789AB");
+    CHECK(CloudControllerConfig::BoardIdOf(show.ctl).empty());
+    CHECK(CloudControllerConfig::BoardIdOf(nullptr).empty());
 }
 
 TEST_CASE("Cloud controller files carry the board identifier", "[controllers][cloud][board]") {
@@ -492,7 +476,7 @@ TEST_CASE("Cloud controller files carry the board identifier", "[controllers][cl
     REQUIRE(files.size() == 1);
     CHECK(files[0].board.empty());
 
-    show.ctl->SetBoardId("FRF407-A1B2C3");
+    show.ctl->SetUUID("FRF407-A1B2C3");
     files = CloudControllerConfig::BuildAll(&show.om, &show.mm);
     REQUIRE(files.size() == 1);
     CHECK(files[0].board == "FRF407-A1B2C3");
@@ -501,23 +485,25 @@ TEST_CASE("Cloud controller files carry the board identifier", "[controllers][cl
     // the board does not read its identifier from its configuration
     CHECK_FALSE(nlohmann::json::parse(files[0].json).contains("board"));
 
-    show.ctl->SetBoardId("FRH753-A1B2C3");
+    show.ctl->SetUUID("FRH753-A1B2C3");
     files = CloudControllerConfig::BuildAll(&show.om, &show.mm);
     REQUIRE(files.size() == 1);
     CHECK(files[0].error.empty());
     REQUIRE(files[0].warnings.size() == 1);
     CHECK(files[0].warnings[0].find("FRH753") != std::string::npos);
 
-    show.ctl->SetBoardId("FRF407-XYZ");
+    // a device id that is not a board identifier names no board
+    show.ctl->SetUUID("STM32-0123456789AB");
     files = CloudControllerConfig::BuildAll(&show.om, &show.mm);
     REQUIRE(files.size() == 1);
-    CHECK(files[0].json.empty());
-    CHECK(files[0].error.find("FRF407-XXXXXX") != std::string::npos);
+    CHECK(files[0].board.empty());
+    CHECK(files[0].error.empty());
+    CHECK_FALSE(files[0].json.empty());
 }
 
 TEST_CASE("Two controllers set to the same board are both left out", "[controllers][cloud][board]") {
     CloudShow show;
-    show.ctl->SetBoardId("FRF407-A1B2C3");
+    show.ctl->SetUUID("FRF407-A1B2C3");
     auto* second = new ControllerEthernet(&show.om, false);
     second->SetName("facade");
     second->SetIP("192.168.1.51");
@@ -525,7 +511,7 @@ TEST_CASE("Two controllers set to the same board are both left out", "[controlle
     second->SetVendor(CloudControllerConfig::VENDOR);
     second->SetModel(CloudControllerConfig::F407_MODEL);
     second->SetVariant("6 Ports");
-    second->SetBoardId("FRF407-A1B2C3");
+    second->SetUUID("FRF407-A1B2C3");
     show.om.AddController(second);
     show.Recalc();
 
@@ -539,54 +525,9 @@ TEST_CASE("Two controllers set to the same board are both left out", "[controlle
     CHECK(files[0].error.find("facade") != std::string::npos);
     CHECK(files[1].error.find("frenchmakers") != std::string::npos);
 
-    second->SetBoardId("FRF407-D4E5F6");
+    second->SetUUID("FRF407-D4E5F6");
     for (const auto& f : CloudControllerConfig::BuildAll(&show.om, &show.mm)) {
         INFO(f.controller);
         CHECK(f.error.find("is also set") == std::string::npos);
-    }
-}
-
-TEST_CASE("A discovered board finds its controller by identifier, whatever its name", "[controllers][cloud][board]") {
-    using CloudControllerConfig::AdoptDiscoveredBoard;
-    CloudShow show(CloudControllerConfig::H753_MODEL, "32 Ports");
-    show.ctl->SetName("jardin");
-
-    OutputManager discoveryOm; // discovery builds its controllers outside the show
-    auto discovered = [&](const std::string& ip, const std::string& id) {
-        auto d = std::make_unique<ControllerEthernet>(&discoveryOm, false);
-        d->SetName("FRH753-A1B2C3");
-        d->SetIP(ip);
-        d->SetBoardId(id);
-        return d;
-    };
-
-    SECTION("no identifier: Setup goes by IP and name as before") {
-        auto d = discovered("192.168.1.50", "");
-        CHECK(AdoptDiscoveredBoard(&show.om, d.get()) == nullptr);
-    }
-    SECTION("the cloud controller at that IP takes the identifier") {
-        auto d = discovered("192.168.1.50", "FRH753-A1B2C3");
-        CHECK(AdoptDiscoveredBoard(&show.om, d.get()) == show.ctl);
-        CHECK(show.ctl->GetBoardId() == "FRH753-A1B2C3");
-        CHECK(show.ctl->GetName() == "jardin");
-        CHECK(show.ctl->GetVariant() == "32 Ports");
-    }
-    SECTION("a board that moved to another IP is still found") {
-        show.ctl->SetBoardId("FRH753-A1B2C3");
-        auto d = discovered("192.168.1.99", "FRH753-A1B2C3");
-        CHECK(AdoptDiscoveredBoard(&show.om, d.get()) == show.ctl);
-        CHECK(show.ctl->GetName() == "jardin");
-    }
-    SECTION("another board at that IP is not taken for it") {
-        show.ctl->SetBoardId("FRH753-111111");
-        auto d = discovered("192.168.1.50", "FRH753-A1B2C3");
-        CHECK(AdoptDiscoveredBoard(&show.om, d.get()) == nullptr);
-        CHECK(show.ctl->GetBoardId() == "FRH753-111111");
-    }
-    SECTION("a controller of another vendor at that IP is not taken for it") {
-        show.ctl->SetVendor("ESPixelStick");
-        auto d = discovered("192.168.1.50", "FRH753-A1B2C3");
-        CHECK(AdoptDiscoveredBoard(&show.om, d.get()) == nullptr);
-        CHECK(show.ctl->GetBoardId().empty());
     }
 }

@@ -29,7 +29,6 @@
 #include "outputs/OPCOutput.h"
 #include "outputs/TwinklyOutput.h"
 #include "models/OutputModelManager.h"
-#include "CloudBoardProperties.h"
 #include "controllers/ControllerCaps.h"
 #include "UtilFunctions.h"
 #include "utils/ip_utils.h"
@@ -305,7 +304,6 @@ void ControllerEthernetPropertyAdapter::UpdateProperties(wxPropertyGrid* propert
             p->SetHelpString("");
         }
     }
-    CloudBoardProperties::Update(propertyGrid, _ethernet);
     p = propertyGrid->GetProperty("FPPProxy");
     if (p) {
         if (_ethernet.IsFPPProxyable()) {
@@ -370,7 +368,12 @@ void ControllerEthernetPropertyAdapter::AddProperties(wxPropertyGrid* propertyGr
 
     p = propertyGrid->Append(new wxStringProperty("IP Address", "IP", ip));
 
-    CloudBoardProperties::Add(propertyGrid, _ethernet);
+    if (!_ethernet.GetUUID().empty()) {
+        p = propertyGrid->Append(new wxStringProperty("Device ID", "UUID", _ethernet.GetUUID()));
+        p->ChangeFlag(wxPGFlags::ReadOnly, true);
+        p->SetTextColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
+        p->SetHelpString(_("The unique id the device reported when it was discovered. Discovery uses it to find the device again when its IP address changes."));
+    }
 
     p = propertyGrid->Append(new wxStringProperty("FPP Proxy IP/Hostname", "FPPProxy", _ethernet.GetControllerFPPProxy()));
     p->SetHelpString(_("This is typically the WIFI IP of a FPP instance that bridges two networks."));
@@ -449,9 +452,6 @@ bool ControllerEthernetPropertyAdapter::HandlePropertyEvent(wxPropertyGridEvent&
     } else if (name == "Version") {
         _ethernet.SetVersion(event.GetValue().GetLong());
         outputModelManager->AddASAPWork(OutputModelManager::WORK_NETWORK_CHANGE, "ControllerEthernet::HandlePropertyEvent::Version");
-        return true;
-    } else if (CloudBoardProperties::Handle(name, event, _ethernet)) {
-        outputModelManager->AddASAPWork(OutputModelManager::WORK_NETWORK_CHANGE, "ControllerEthernet::HandlePropertyEvent::BoardId");
         return true;
     } else if (name == "FPPProxy") {
         _ethernet.SetFPPProxy(event.GetValue().GetString().Trim(true).Trim(false));
@@ -684,8 +684,6 @@ void ControllerEthernetPropertyAdapter::ValidateProperties(OutputManager* om, wx
             }
         }
     }
-
-    CloudBoardProperties::Validate(propGrid, _ethernet, om);
 
     if (_ethernet.IsFPPProxyable()) {
         p = propGrid->GetPropertyByName("FPPProxy");

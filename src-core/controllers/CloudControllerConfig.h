@@ -66,13 +66,9 @@ std::string NormalizeBoardId(const std::string& boardId);
 bool IsValidBoardId(const std::string& boardId);
 // "FRH753" for "FRH753-A1B2C3"; empty when the identifier is not valid.
 std::string BoardModelFromId(const std::string& boardId);
-// The Ethernet controller with that board identifier, other than except.
-ControllerEthernet* FindByBoardId(OutputManager* om, const std::string& boardId, const Controller* except = nullptr);
-// The show's controller a discovered board is, or nullptr: the one with its
-// identifier, else the cloud controller at its IP that has none yet, which
-// then takes it. Its name is left alone; when the board answered pings at a new
-// address (pingable), the controller follows it.
-ControllerEthernet* AdoptDiscoveredBoard(OutputManager* om, const ControllerEthernet* discovered, bool pingable = false);
+// The board identifier in the device id discovery recorded on the controller,
+// or empty when that id is not one (older firmware, another device).
+std::string BoardIdOf(const ControllerEthernet* controller);
 
 // "controllers/<name>.json", the name made safe for an object key.
 std::string ObjectKey(const std::string& controllerName);

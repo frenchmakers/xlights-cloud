@@ -3048,9 +3048,6 @@
     <ClInclude Include="..\src-ui-wx\controllerproperties\ControllerEthernetPropertyAdapter.h">
       <Filter>controllerproperties</Filter>
     </ClInclude>
-    <ClInclude Include="..\src-ui-wx\controllerproperties\CloudBoardProperties.h">
-      <Filter>controllerproperties</Filter>
-    </ClInclude>
     <ClInclude Include="..\src-ui-wx\controllerproperties\ControllerNullPropertyAdapter.h">
       <Filter>controllerproperties</Filter>
     </ClInclude>

@@ -38,8 +38,7 @@ protected:
     int _version = 1;
     bool _managed = true;
     std::string _fppProxy;
-    // A cloud board's identifier, which stays when the controller is renamed.
-    std::string _boardId;
+    std::string _uuid;
     bool _expanded = false;
     bool _universePerString = false;
     std::future<Output::PINGSTATE> _asyncPing;
@@ -76,6 +75,12 @@ public:
     virtual std::string GetControllerFPPProxy() const override { return _fppProxy; }
     virtual std::string GetFPPProxy() const override;
 
+    // The unique id the device reported when it was discovered (an FPP uuid, or the
+    // MAC address for devices that have none), used to find it again after its IP
+    // changes. Empty when unknown.
+    const std::string& GetUUID() const { return _uuid; }
+    void SetUUID(const std::string& uuid) { if (_uuid != uuid) { _uuid = uuid; _dirty = true; } }
+
     bool IsFPPProxyable() const
     {
         // player only is proxyable because the web UI is
@@ -84,9 +89,6 @@ public:
 
     bool IsForcingSizes() const { return _forceSizes; }
     void SetManaged(bool managed) { if (_managed != managed) { _managed = managed; _dirty = true; } }
-
-    const std::string& GetBoardId() const { return _boardId; }
-    void SetBoardId(const std::string& boardId) { if (_boardId != boardId) { _boardId = boardId; _dirty = true; } }
 
     bool IsUniversePerString() const { return _universePerString; }
     void SetUniversePerString(bool ups);
