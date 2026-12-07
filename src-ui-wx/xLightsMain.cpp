@@ -123,6 +123,8 @@
 #include "utils/ShowPresence.h"
 #include "utils/ShowFileWatcher.h"
 #include "app-shell/Collaboration.h"
+#include "automation/AutomationConsent.h"
+#include "automation/AutomationAgentBar.h"
 #include "render/ShowFileLiveMerge.h"
 #include "utils/ShowFileGuard.h"
 #include "utils/ShowGuid.h"
@@ -1631,6 +1633,11 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     CreateShowFileBanner();
     _collab = std::make_unique<DesktopCollab>(this);
     _collab->CreateUI(MenuFile, MenuItem_File_Close_Sequence);
+    _automationConsent = std::make_unique<DesktopAutomationConsent>(this);
+    _automationConsent->CreateUI(Menu1);
+    if (_agentBar != nullptr) {
+        _agentBar->Hook();
+    }
     StatusBarSizer->AddGrowableCol(1, 2);
     StatusBarSizer->AddGrowableCol(3, 1);
     ProgressBar->Connect(wxEVT_LEFT_DOWN, (wxObjectEventFunction)&xLightsFrame::OnProgressBarDoubleClick, nullptr, this);
@@ -1989,6 +1996,8 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     }
 
     config->Read("xFadePort", &_xFadePort, 0);
+    config->Read("AutomationEditApproval", &_automationApproval, 0);
+    config->Read("AutomationAllowNetwork", &_automationAllowNetwork, false);
 
     // overide ab setting from command line
     if (ab != 0) {
@@ -2413,6 +2422,8 @@ xLightsFrame::~xLightsFrame()
     config->Write("xLightsEffectAssistMode", mEffectAssistMode);
     config->Write("xLightsAltBackupDir", mAltBackupDir);
     config->Write("xFadePort", _xFadePort);
+    config->Write("AutomationEditApproval", _automationApproval);
+    config->Write("AutomationAllowNetwork", _automationAllowNetwork);
     config->Write("xLightsModelHandleSize", _modelHandleSize);
     config->Write("xLightsCrosshairSize", _crosshairSize);
     config->Write("xLightsPlayVolume", playVolume);
@@ -4611,6 +4622,31 @@ void xLightsFrame::UpdateSequenceLength()
         mainSequencer->PanelWaveForm->SetZoomLevel(maxZoom);
         mainSequencer->PanelTimeLine->RaiseChangeTimeline();
         mainSequencer->PanelWaveForm->UpdatePlayMarker();
+    }
+}
+
+// A command (automation, undo/redo, a collaborator) changed the duration or
+// the alternate audio tracks.
+void xLightsFrame::OnSequenceSettingsChanged(bool duration, bool altTracks)
+{
+    if (CurrentSeqXmlFile == nullptr || mainSequencer == nullptr) {
+        return;
+    }
+    if (duration) {
+        UpdateSequenceLength();
+        SetSequenceEnd(CurrentSeqXmlFile->GetSequenceDurationMS());
+    }
+    if (altTracks) {
+        Waveform* waveform = mainSequencer->PanelWaveForm;
+        if (waveform->GetActiveAudioTrackIndex() > CurrentSeqXmlFile->GetAltTrackCount()) {
+            waveform->SetActiveAudioTrackIndex(0);
+        }
+        if (waveform->GetMedia() == nullptr) {
+            if (AudioManager* playback = GetPlaybackAudio(); playback != nullptr) {
+                wxString error;
+                waveform->OpenfileMedia(playback, error);
+            }
+        }
     }
 }
 
@@ -8541,6 +8577,22 @@ void xLightsFrame::SetXFadePort(int i)
     if (_automationServer == nullptr) {
         // Give up
         _xFadePort = 0;
+    }
+}
+
+void xLightsFrame::SetAutomationApprovalMode(int mode)
+{
+    _automationApproval = (mode >= 0 && mode <= 2) ? mode : 0;
+}
+
+void xLightsFrame::SetAutomationAllowNetwork(bool allow)
+{
+    if (allow == _automationAllowNetwork) {
+        return;
+    }
+    _automationAllowNetwork = allow;
+    if (_automationServer != nullptr) {
+        StartAutomationListener();
     }
 }
 
