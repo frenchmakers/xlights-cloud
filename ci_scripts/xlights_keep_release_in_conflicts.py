@@ -83,7 +83,13 @@ def feature_lines(base, head, path):
                 text = line[1:].strip()
                 if len(text) > 3:
                     added.add(text)
-    return added
+    # A line the official file already has ("return;", "}" ...) says nothing
+    # about whose side a conflict is.
+    try:
+        official = {l.strip() for l in git("show", f"{base}:{path}").splitlines()}
+    except subprocess.CalledProcessError:
+        official = set()
+    return added - official
 
 
 def check(base, head, paths):
