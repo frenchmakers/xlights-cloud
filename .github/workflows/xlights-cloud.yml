@@ -243,12 +243,16 @@ jobs:
     runs-on: windows-2025-vs2026
     # The OIDC token subject (repo:<this repo>:environment:signing) is what the
     # Entra federated credential trusts for Azure Artifact Signing. Signing runs
-    # only when the SIGNING_ENABLED repository variable is 'true'; until then the
-    # release is built unsigned.
+    # only when the signing environment's SIGNING_ENABLED variable is 'true';
+    # until then the release is built unsigned.
     environment: signing
     permissions:
       contents: write
       id-token: write
+    # publish-linux writes the release notes again and has no access to the
+    # signing environment's variables.
+    outputs:
+      signed: ${{ vars.SIGNING_ENABLED == 'true' }}
     env:
       VERSION: ${{ needs.check.outputs.version }}
       GH_TOKEN: ${{ github.token }}
@@ -523,7 +527,7 @@ jobs:
     env:
       VERSION: ${{ needs.check.outputs.version }}
       GH_TOKEN: ${{ github.token }}
-      SIGN: ${{ vars.SIGNING_ENABLED == 'true' }}
+      SIGN: ${{ needs.build.outputs.signed }}
       LINUX: 'true'
     steps:
       - name: Checkout xLights Cloud
