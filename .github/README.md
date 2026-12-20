@@ -57,7 +57,8 @@ translation added. Help > Check for Updates looks for new xLights Cloud releases
 
 - It installs next to the official xLights (in `C:\Program Files\xLights Cloud`) and shares its
   settings; `.xsq` files keep opening with the official xLights.
-- The installer is not code-signed: Windows SmartScreen asks for confirmation (More info > Run anyway).
+- The installer and xLights are signed by SYNAPSE DEVELOPPEMENT (FrenchMakers). Windows SmartScreen may
+  still ask for confirmation (More info > Run anyway) while this new publisher builds its reputation.
 
 ### Linux x86_64 (AppImage)
 
