@@ -6,6 +6,11 @@ name: xLights Cloud - Apple build check
 # app is kept as a workflow artifact for testing only.
 on:
   workflow_dispatch:
+    inputs:
+      deps:
+        description: "Dependency bundle tag to use instead of ci_scripts/deps_version.txt (e.g. xlights_2026.22). The official bundles since xlights_2026.23 are built with Xcode 27, newer than the GitHub runners."
+        required: false
+        default: ""
 
 concurrency:
   group: xlights-cloud-apple-${{ github.ref }}
@@ -55,7 +60,13 @@ jobs:
         xcrun -find metal
 
     - name: Dependencies
+      env:
+        DEPS: ${{ inputs.deps }}
       run: |
+        if [ -n "$DEPS" ]; then
+          echo "::notice title=Dependencies::$DEPS instead of $(cat ci_scripts/deps_version.txt)"
+          echo "$DEPS" > ci_scripts/deps_version.txt
+        fi
         command -v zstd || brew install zstd
         cd macOS && scripts/download_deps
 
