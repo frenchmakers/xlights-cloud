@@ -1,0 +1,93 @@
+name: xLights Cloud - Apple build check
+
+# Checks that this repository still compiles for macOS and iPad. The official
+# project builds its Apple targets on Xcode Cloud, which a fork cannot use, so
+# this runs on a GitHub macOS runner. Nothing is signed or published: the macOS
+# app is kept as a workflow artifact for testing only.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: xlights-cloud-apple-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  apple:
+    name: ${{ matrix.name }}
+    runs-on: macos-26
+    timeout-minutes: 240
+    # The full iPad library also builds the official SwiftUI app sources, which
+    # this repository does not change; a failure there is reported but does not
+    # fail the run.
+    continue-on-error: ${{ matrix.optional }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: iOS core (src-core for iPad)
+            kind: ios-core
+            optional: false
+          - name: iPad library
+            kind: ipad
+            optional: true
+          - name: macOS desktop
+            kind: desktop
+            optional: false
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - name: Xcode
+      run: |
+        echo "::notice title=Xcode::$(xcodebuild -version | tr '\n' ' ') - installed: $(ls -d /Applications/Xcode*.app | xargs -n1 basename | tr '\n' ' ')"
+
+    - name: Metal toolchain
+      run: |
+        xcrun -find metal || xcodebuild -downloadComponent MetalToolchain
+        xcrun -find metal
+
+    - name: Dependencies
+      run: |
+        command -v zstd || brew install zstd
+        cd macOS && scripts/download_deps
+
+    - name: Build
+      run: |
+        BEAUTIFY=cat
+        command -v xcbeautify >/dev/null && BEAUTIFY="xcbeautify --renderer github-actions"
+        COMMON="CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="
+        P=macOS/xLights.xcodeproj
+        case "${{ matrix.kind }}" in
+          ios-core)
+            xcodebuild -project $P -target xLights-core -configuration Debug -sdk iphoneos $COMMON build | $BEAUTIFY ;;
+          ipad)
+            xcodebuild -project $P -target xLights-iPadLib -configuration Debug -sdk iphoneos $COMMON build | $BEAUTIFY ;;
+          desktop)
+            xcodebuild -project $P -scheme xLights -configuration Debug \
+              -destination 'generic/platform=macOS' -derivedDataPath build/dd \
+              ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+              $COMMON build | $BEAUTIFY ;;
+        esac
+
+    - name: Package the macOS app
+      if: matrix.kind == 'desktop'
+      run: |
+        app=$(find build/dd/Build/Products -maxdepth 2 -name 'xLights.app' -type d | head -1)
+        [ -n "$app" ] || { echo "::error::xLights.app not found"; exit 1; }
+        ditto -c -k --keepParent "$app" xLightsCloud-macOS-arm64-debug-unsigned.zip
+
+    - name: Keep the macOS app
+      if: matrix.kind == 'desktop'
+      uses: actions/upload-artifact@v4
+      with:
+        name: xLightsCloud-macOS-arm64-debug-unsigned
+        path: xLightsCloud-macOS-arm64-debug-unsigned.zip
+        retention-days: 7
