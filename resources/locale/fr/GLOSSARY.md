@@ -51,9 +51,12 @@ toujours de la même façon.
   Slices…).
 - **Libellés comparés à du texte anglais écrit en dur** : onglets du panneau
   Moving Head (Position, Dimmer, Pathing, Pattern, Control, Link, Status,
-  ColorWheel), onglet « Info / Media » des réglages de séquence, « Beginning »
+  ColorWheel, Beam), onglet « Info / Media » des réglages de séquence, « Beginning »
   (chaînage des modèles). Avant de traduire un libellé, chercher dans son
   fichier une comparaison `== "…"` avec le même texte.
+- **Marques « uniquement dans le cloud »** relues par le code : « Cloud only »
+  (colonne de FPP Connect), « (cloud only) » (export HinksPix), « Not started »
+  (progression de l'envoi FPP).
 - **Choix des contrôleurs et des imports** : versions FSEQ et Local / Proxied
   de FPP Connect, Master / Remote de HinksPix, Forward / Reverse, modes de
   fusion SuperStar (« 2 reveals 1 »…).
