@@ -233,6 +233,32 @@ TEST_CASE("UDController splits a multi string model over consecutive ports", "[f
     CHECK(cud.GetControllerPortModel("Tree", 1)->GetStartChannel() == 16);
 }
 
+TEST_CASE("UDController reports when models changed since its last scan", "[fpp3][uploaddata]") {
+    FppShow s;
+    s.OnPort("A", "ws2811", 1, 10, "!Ctl:1");
+    s.OnPort("B", "ws2811", 2, 10, "!Ctl:31");
+    s.Recalc();
+
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    CHECK(cud.IsCurrent());
+    REQUIRE(cud.GetControllerPortModel("B", 0) != nullptr);
+
+    // Deleting B frees the Model* port 2 still holds.
+    s.mm.Delete("B", false);
+    CHECK_FALSE(cud.IsCurrent());
+    cud.Rescan(false);
+    CHECK(cud.IsCurrent());
+    CHECK(cud.GetControllerPortModel("B", 0) == nullptr);
+
+    // Replacing a model by name frees the old one too.
+    s.OnPort("A", "ws2811", 1, 12, "!Ctl:1");
+    CHECK_FALSE(cud.IsCurrent());
+    cud.Rescan(false);
+    CHECK(cud.IsCurrent());
+    REQUIRE(cud.GetControllerPortModel("A", 0) != nullptr);
+    CHECK(cud.GetControllerPortModel("A", 0)->GetModel() == s.mm["A"]);
+}
+
 TEST_CASE("UDController lists models with no usable connection separately", "[fpp3][uploaddata]") {
     FppShow s;
     Model* none = s.Add(R"(<model name="NoPort" DisplayAs="Single Line" parm1="1" parm2="5" parm3="1" StringType="RGB Nodes" StartChannel="!Ctl:1" Controller="Ctl"/>)");
@@ -649,6 +675,26 @@ TEST_CASE("UDController Check reports ports, sizes and per model limits", "[fpp3
     CHECK_THAT(res, ContainsSubstring("ERR: Serial port 1 has 150 channels allocated but maximum is 100."));
     CHECK_THAT(res, ContainsSubstring("ERR: Serial port 2 is not valid on this controller. Valid ports 1-1."));
     CHECK(res.find("ERR: DDP is not a protocol this controller supports.") == std::string::npos);
+}
+
+TEST_CASE("UDController Check rejects a serial port that starts before the controller", "[fpp3][uploaddata][check]") {
+    FppShow s;
+    // DMX channel 64, but only on the controller's first channel: the port would start at -62
+    s.OnPort("Early", "dmx", 1, 2, "!Ctl:1", "channel=\"64\"");
+    // DMX channel 64 on the controller's channel 264: the port starts at 201
+    s.OnPort("Fits", "dmx", 2, 2, "!Ctl:264", "channel=\"64\"");
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    CHECK(cud.GetControllerSerialPort(1)->GetStartChannel() == -62);
+    CHECK_FALSE(cud.GetControllerSerialPort(1)->SerialStartIsOnController(s.ctl));
+    CHECK(cud.GetControllerSerialPort(2)->GetStartChannel() == 201);
+    CHECK(cud.GetControllerSerialPort(2)->SerialStartIsOnController(s.ctl));
+    bool ok = true;
+    auto res = CheckText(cud, s.Caps(), &ok);
+    INFO(res);
+    CHECK_FALSE(ok);
+    CHECK_THAT(res, ContainsSubstring("ERR: Serial port 1 would start at channel -62, before the controller's first channel 1. Model Early is at DMX channel 64 but its start channel is only 1."));
+    CHECK(res.find("Serial port 2 would start") == std::string::npos);
 }
 
 TEST_CASE("UDController Check reports protocol mismatches", "[fpp3][uploaddata][check]") {

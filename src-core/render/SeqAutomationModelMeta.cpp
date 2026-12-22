@@ -184,13 +184,6 @@ const char* const kBoxNote =
     "A boxed location: center is the middle of the model's box, the point it rotates about; size is the box in world units "
     "(scale is world units per light-grid step). getModelInfo bounds gives the extent the lights actually cover.";
 
-List StringsAttrs(const char* strings, const char* nodes, const char* stringsDesc, const char* nodesDesc) {
-    List l;
-    Add(l, { Int(strings, "# Strings", stringsDesc).Range(1, 100),
-             Int(nodes, "Nodes/String", nodesDesc).Range(1, 10000) });
-    return l;
-}
-
 ModelTypeMeta MakeArches() {
     ModelTypeMeta t{ "Arches", "threePoint",
                      "A three-point location: start and end are the two feet of the arches on the ground line; the arches rise above the line between them "
@@ -537,6 +530,49 @@ void DmxBeam(List& l, bool orient) {
                          Flt("DmxBeamYOffset", "Beam Y Offset", "Offset of the beam in y when drawn.").Range(0, 500) });
 }
 
+void DmxOptics(List& l) {
+    struct Feature {
+        const char* name;
+        const char* fromHelp;
+        const char* toHelp;
+    };
+    const Feature features[] = {
+        { "Zoom", "Beam angle in degrees at DMX Min.", "Beam angle in degrees at DMX Max." },
+        { "Iris", "How far open the iris is, in percent, at DMX Min.", "How far open the iris is, in percent, at DMX Max." },
+        { "Focus", nullptr, nullptr },
+        { "Frost", "Amount of frost, in percent, at DMX Min.", "Amount of frost, in percent, at DMX Max." },
+    };
+    for (const auto& f : features) {
+        std::string n = f.name;
+        Add(l, { Int(("Dmx" + n + "Channel").c_str(), (n + " Channel").c_str(), ("Channel (1-based) of the " + n + "; 0 for none.").c_str()).Range(0, 512).Opt(),
+                 Int(("Dmx" + n + "FineChannel").c_str(), (n + " Fine Channel").c_str(), ("Fine channel of a 16 bit " + n + "; 0 for none.").c_str()).Range(0, 512).Opt(),
+                 Int(("Dmx" + n + "DmxMin").c_str(), (n + " DMX Min").c_str(), ("Bottom of the " + n + " channel's useful travel.").c_str()).Range(0, 255).Opt(),
+                 Int(("Dmx" + n + "DmxMax").c_str(), (n + " DMX Max").c_str(), ("Top of the " + n + " channel's useful travel.").c_str()).Range(0, 255).Opt() });
+        if (f.fromHelp != nullptr) {
+            Add(l, { Flt(("Dmx" + n + "From").c_str(), (n + " at DMX Min").c_str(), f.fromHelp).Range(0, 170).Opt(),
+                     Flt(("Dmx" + n + "To").c_str(), (n + " at DMX Max").c_str(), f.toHelp).Range(0, 170).Opt() });
+        }
+    }
+    Add(l, { Flt("DmxFocusSharp", "Focus Sharp Point", "Percent of the focus travel where the beam is sharp; the preview softens it either side.").Range(0, 100).Opt() });
+}
+
+void DmxGobo(List& l) {
+    for (int w = 1; w <= 2; ++w) {
+        std::string p = "DmxGobo" + std::to_string(w);
+        std::string n = "Gobo Wheel " + std::to_string(w);
+        Add(l, { Int((p + "Channel").c_str(), (n + " Channel").c_str(), ("Channel (1-based) that selects the gobo on wheel " + std::to_string(w) + "; 0 for none.").c_str()).Range(0, 512).Opt(),
+                 Int((p + "RotationChannel").c_str(), (n + " Rotation Channel").c_str(), "Channel that indexes or spins the gobo; 0 for none.").Range(0, 512).Opt(),
+                 Int((p + "RotationFineChannel").c_str(), (n + " Rotation Fine Channel").c_str(), "Fine channel of a 16 bit rotation; 0 for none.").Range(0, 512).Opt() });
+    }
+}
+
+void DmxPrism(List& l) {
+    Add(l, { Int("DmxPrismChannel", "Prism Channel", "Channel (1-based) that puts a prism in the beam; 0 for none.").Range(0, 512).Opt(),
+             Int("DmxPrismRotationChannel", "Prism Rotation Channel", "Channel that indexes or spins the prism; 0 for none.").Range(0, 512).Opt(),
+             Int("DmxPrismRotationFineChannel", "Prism Rotation Fine Channel", "Fine channel of a 16 bit prism rotation; 0 for none.").Range(0, 512).Opt(),
+             Bool("DmxColorWheelSplit", "Split Colors", "Colour wheel only: the wheel moves smoothly with its channel, so values between two colours show both in the beam.").Opt() });
+}
+
 void EmitterAttrs(List& l, const char* head, bool hasHeight) {
     Add(l, { Int("EmitterHeads", (std::string("# ") + head + "s").c_str(), "How many identical heads (1..128). Each repeats the same block of channels.").Range(1, 128),
              Enum("EmitterArrangement", "Arrangement", "Heads in a line across the box, or round a ring.", { { "0", "Line" }, { "1", "Ring" } }),
@@ -672,6 +708,81 @@ ModelTypeMeta MakeSmoke() {
     return t;
 }
 
+void FanAttrs(List& l, bool fanByDefault) {
+    Add(l, { Bool("EmitterFan", "Fan Channel", fanByDefault ? "A fan speed channel per head, after Output (on by default)." : "A fan speed channel per head, after Output (off by default: the fan runs with the output on one channel)."),
+             Enum("EmitterFanMode", "Fan Mode", "How pixel effects (Per Head and groups) drive the fan. Held: at Fan Level in every frame of every sequence. Follows Output: at Fan Level while the head's output is on. DMX Effect Only: only the DMX effect sets it.",
+                  { { "0", "Held On All Sequence" }, { "1", "Follows Output" }, { "2", "DMX Effect Only" } }),
+             Int("EmitterFanLevel", "Fan Level", "The fan value pixel effects write (Held, Follows Output).").Range(0, 255),
+             Int("EmitterFanMin", "Min Fan", "Check Sequence warns when the output runs with the fan below this.").Range(0, 255),
+             Flt("EmitterDropHeight", "Drop Height", "How far below the machine the ground is; what it throws falls this far before it lands.").Range(0, 100).Unit("m") });
+}
+
+ModelTypeMeta MakeSnow() {
+    ModelTypeMeta t{ "DmxSnow", "boxed", kEmitterLocation,
+                     { "A snow machine (EmitterHeads machines). Each head has an Output channel (the fluid pump; 8 bit, or Output + Output Fine) and, by default, a Fan channel. Flakes are blown out along the aim, then drift down, swaying, until they have fallen EmitterDropHeight below the machine. The default aim is 40 degrees tilt. EmitterMaxHeight is the throw in metres at full fan.",
+                       "Check Sequence warns when the pump runs with the fan below EmitterFanMin, and when a machine runs longer than SnowMaxRun seconds without a break (0, the default, turns that off).",
+                       "Channel names \"Machine N Output\", \"Machine N Fan\".", kEmitterBuffer },
+                     {} };
+    EmitterAttrs(t.attributes, "Machine", true);
+    FanAttrs(t.attributes, true);
+    Add(t.attributes, { Flt("SnowMaxRun", "Max Run", "Check Sequence warns when a machine runs longer than this without a break. 0 turns the check off.").Range(0, 3600).Unit("s") });
+    DmxCommon(t.attributes);
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeBubble() {
+    ModelTypeMeta t{ "DmxBubble", "boxed", kEmitterLocation,
+                     { "A bubble machine (EmitterHeads machines). Each head has an Output channel (the wand wheel, or wheel and fan together), an optional Fan channel, an optional Haze channel (bubble-haze machines fill the bubbles with fog, which lingers briefly when they pop) and optional RGB lights that tint the bubbles. Bubbles are blown out along the aim, sink slowly and wander, then pop after 2 to 10 s or when they have fallen EmitterDropHeight below the machine. The default aim is 55 degrees tilt. EmitterMaxHeight is the throw in metres at full fan.",
+                       "Check Sequence warns when the output runs with the fan below EmitterFanMin, when a machine runs longer than BubbleMaxRun seconds without a break (0, the default, turns that off), and when haze is asked for less than BubbleHazeWarmUp seconds into the sequence (0, the default, turns that off).",
+                       "Channel names \"Machine N Output\", \"Machine N Fan\", \"Machine N Haze\", \"Machine N Red\"...", kEmitterBuffer },
+                     {} };
+    EmitterAttrs(t.attributes, "Machine", true);
+    FanAttrs(t.attributes, false);
+    Add(t.attributes, { Enum("BubbleLights", "Lights", "RGB channels per machine that light the bubbles.", { { "0", "None" }, { "1", "RGB" } }),
+                        Flt("BubbleSize", "Bubble Size", "Average bubble diameter.").Range(0.5, 50).Unit("cm"),
+                        Flt("BubbleMaxRun", "Max Run", "Check Sequence warns when a machine runs longer than this without a break. 0 turns the check off.").Range(0, 3600).Unit("s"),
+                        Bool("BubbleHaze", "Haze Channel", "A haze channel per machine (bubble-haze machines).").Opt(),
+                        Bool("BubbleHazePixels", "Haze With Pixel Effects", "In Per Head and groups, a lit pixel turns the haze fully on; otherwise only the DMX effect drives it. Written only with BubbleHaze.").Opt(),
+                        Int("BubbleHazeWarmUp", "Haze Warm-Up", "Check Sequence warns when haze is asked for sooner than this into the sequence (the fog heater warming after power-on). 0 turns the check off. Written only with BubbleHaze.").Range(0, 1800).Unit("s").Opt() });
+    DmxCommon(t.attributes);
+    LocBoxed(t.attributes);
+    return t;
+}
+
+ModelTypeMeta MakeLightBar() {
+    ModelTypeMeta t{ "DmxLightBar", "boxed", std::string(kDmxBoxNote) + "The cells are drawn as lenses in a grid filling the box; in 3D each lit cell throws a short beam toward the front. Tilt turns the whole fixture (T before or after the cells) or each cell (T in the cell) about its long axis, at LightBarTiltTravel in the preview.",
+                     { "A fixture made of a grid of identical light cells: LED bars and battens, blinders, segmented strobe bars, small matrix panels, moving bars. LightBarColumns x LightBarRows cells, each with the channels LightBarCellChannels names, one letter per channel: R G B W A (amber) U (UV) D (cell dimmer) S (cell strobe) T (cell tilt) Z (cell zoom) F (fine byte of the D, T or Z before it) - (unused).",
+                       "Fixture-wide channels come before the cells (LightBarChannelsBefore) and after them (LightBarChannelsAfter): D master dimmer, S shutter/strobe, T tilt, Z zoom, F the fine byte of the D, T or Z before it, - anything else (set it with a preset, e.g. a mode channel). The shutter ranges (DmxShutter...) say what the S channels do.",
+                       "Tilt: DMX 0 to full sweeps LightBarTiltRange degrees centred on straight out of the front (up is positive); a full move takes LightBarTiltTravel ms, and Check Sequence warns when a tilt is asked to move faster. Zoom: the beam angle runs from LightBarZoomAt0 to LightBarZoomAt255 degrees; with no Z the beam width is used. The part \"Tilt\" (fixture-wide tilt) can carry other models.",
+                       "The Default buffer style is the cell grid, so pixel effects drive the cells; the master dimmer is held at LightBarDimmerLevel, tilts at LightBarTiltHold, zooms at LightBarZoomHold, the shutter and cell strobes at their open value, cell dimmers at full, and presets at their values. Per Preview, Single Line and As Pixel are cells too. DMX Channels is the raw channel buffer; the DMX effect always renders into it. In a model group each cell is one slot.",
+                       "Channel names \"Dimmer\", \"Shutter\", \"Cell N Red\"...; cell 1 is at LightBarStartCorner and the cells run along the rows (alternate rows reversed with LightBarZigZag)." },
+                     {} };
+    Add(t.attributes, { Int("LightBarColumns", "Columns", "Cells across.").Range(1, 128),
+                        Int("LightBarRows", "Rows", "Cells down; at most 512 cells in all.").Range(1, 64),
+                        Str("LightBarCellChannels", "Cell Channels", "One letter per channel of a cell, in order: R G B W A U D S T Z F -."),
+                        Str("LightBarChannelsBefore", "Channels Before Cells", "One letter per fixture-wide channel before the cells: D S T Z F -."),
+                        Str("LightBarChannelsAfter", "Channels After Cells", "One letter per fixture-wide channel after the cells: D S T Z F -."),
+                        Enum("LightBarCellLayout", "Cell Layout", "Per Cell: each cell's channels together. Grouped: every cell's first channel, then every cell's second, and so on.",
+                             { { "0", "Per Cell" }, { "1", "Grouped" } }),
+                        Enum("LightBarStartCorner", "Cell 1", "Where cell 1 is.", { { "0", "Top Left" }, { "1", "Top Right" }, { "2", "Bottom Left" }, { "3", "Bottom Right" } }),
+                        Bool("LightBarZigZag", "Zig Zag", "1 when alternate rows run the other way."),
+                        Enum("LightBarWhiteMode", "White", "How a pixel colour reaches RGBW cells. Mix: the common part of red, green and blue goes to white and is taken out of them. Add: white gets it and red, green and blue keep it. RGB Only: white stays dark.",
+                             { { "0", "Mix" }, { "1", "Add" }, { "2", "RGB Only" } }),
+                        Int("LightBarDimmerLevel", "Dimmer Level", "The master dimmer value pixel effects hold.").Range(0, 255),
+                        Int("LightBarTiltRange", "Tilt Range", "Degrees a tilt sweeps from DMX 0 to full.").Range(0, 720),
+                        Int("LightBarTiltTravel", "Tilt Travel Time", "Milliseconds a full tilt move takes; 0 = instant.").Range(0, 60000),
+                        Int("LightBarTiltHold", "Tilt Hold", "The tilt value pixel effects hold.").Range(0, 255),
+                        Int("LightBarZoomAt0", "Zoom At 0", "Beam angle (degrees) at zoom DMX 0.").Range(1, 120),
+                        Int("LightBarZoomAt255", "Zoom At 255", "Beam angle (degrees) at zoom DMX 255.").Range(1, 120),
+                        Int("LightBarZoomHold", "Zoom Hold", "The zoom value pixel effects hold.").Range(0, 255) });
+    DmxShutter(t.attributes);
+    DmxBeam(t.attributes, false);
+    DmxCommon(t.attributes);
+    LocBoxed(t.attributes);
+    return t;
+}
+
 ModelTypeMeta MakeFloodlight(const char* type, const char* desc) {
     ModelTypeMeta t{ type, "boxed", std::string(kDmxBoxNote) + "The light is drawn in the box; the beam shows toward the viewer.",
                      { desc,
@@ -709,7 +820,10 @@ ModelTypeMeta MakeMovingHead(bool adv) {
                      { adv ? "A moving head with position zones and a fixture preset. Pan and tilt, dimmer, colour, shutter and the zones are set in the desktop editor; only the attributes below are editable here."
                            : "A moving head. Pan and tilt motors are child elements of the model's record (see getLayoutRecord children) and are not editable as attributes.",
                        "DmxFixture MH1..MH8 chooses which moving head of the show this is for the Moving Head effect (MH1 is the first).",
-                       "Channels are numbered from 1 within the model; the dimmer, colour and shutter attributes name which channel does what (0 for none). Check the fixture's manual for its channel order." },
+                       "Channels are numbered from 1 within the model; the dimmer, colour and shutter attributes name which channel does what (0 for none). Check the fixture's manual for its channel order.",
+                       "Zoom, Iris, Focus and Frost each take a channel, an optional fine channel and the DMX travel that is linear; Zoom/Iris/Frost also map that travel to an angle or percent. Shutter ranges (closed/open/strobe slices of the shutter channel) are indexed attributes DmxShutterRangeType0, DmxShutterRangeMin0, DmxShutterRangeMax0, DmxShutterRangeFrom0, DmxShutterRangeTo0 (rates in Hz), set in the model editor.",
+                       "Gobo wheels 1 and 2 (DmxGobo1..., DmxGobo2...): a channel picks the slot; slots are indexed DmxGobo1Slot0Name/Image/Min/Max (Image is builtin:<Name> or an image file), shake ranges DmxGobo1Shake0Slot/Min/Max/From/To (Hz, Slot 1-based) and rotation ranges DmxGobo1Rotation0Type (Index, Spin, Stop)/Min/Max/From/To (degrees for Index, rpm for Spin, negative = counter-clockwise), set in the model editor.",
+                       "Prism (DmxPrism...): a channel picks the slot; slots are indexed DmxPrismSlot0Name/Facets/Linear/Min/Max (Facets 0 = no prism, 2..16 = beams in a ring, or a row when Linear), rotation ranges DmxPrismRotation0Type/Min/Max/From/To like the gobo's. A colour wheel can split colours between slots (DmxColorWheelSplit) and scroll (DmxColorWheelScroll0Min/Max/From/To, wheel turns per minute), set in the model editor." },
                      {} };
     Add(t.attributes, { Int("DmxChannelCount", "# Channels", "How many DMX channels the fixture uses (1..512).").Range(1, 512),
                         Enum("DmxFixture", "Fixture", "Which moving head slot (MH1..MH8) this is for the Moving Head effect.",
@@ -724,6 +838,9 @@ ModelTypeMeta MakeMovingHead(bool adv) {
     DmxColor(t.attributes, true);
     DmxShutter(t.attributes);
     DmxBeam(t.attributes, adv);
+    DmxOptics(t.attributes);
+    DmxGobo(t.attributes);
+    DmxPrism(t.attributes);
     DmxCommon(t.attributes);
     LocBoxed(t.attributes);
     return t;
@@ -791,7 +908,7 @@ std::map<std::string, ModelTypeMeta> BuildTypes() {
     std::map<std::string, ModelTypeMeta> m;
     for (ModelTypeMeta t : { MakeArches(), MakeCandyCanes(), MakeChannelBlock(), MakeCircle(), MakeCube(), MakeCustom(), MakeIcicles(), MakeImage(), MakeLabel(), MakeMatrix(),
                              MakeMultiPoint(), MakePolyLine(), MakeSingleLine(), MakeSphere(), MakeSpinner(), MakeStar(), MakeTree(), MakeWindowFrame(), MakeWreath(),
-                             MakeColdSpark(), MakeCO2(), MakeFlame(), MakeFountain(), MakeSmoke(),
+                             MakeColdSpark(), MakeCO2(), MakeFlame(), MakeFountain(), MakeSmoke(), MakeSnow(), MakeBubble(), MakeLightBar(),
                              MakeFloodlight("DmxFloodlight", "A DMX flood light: a colour (RGBW) fixture with optional shutter. Drawn as a lamp with a beam."),
                              MakeFloodlight("DmxFloodArea", "A DMX flood area light: like a floodlight, drawn as an area."),
                              MakeGeneral(), MakeMovingHead(false), MakeMovingHead(true), MakeServo(), MakeServo3d(false), MakeServo3d(true), MakeSkull() }) {

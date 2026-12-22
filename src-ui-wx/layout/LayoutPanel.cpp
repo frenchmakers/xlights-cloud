@@ -541,6 +541,12 @@ const long LayoutPanel::ID_ADD_DMX_COLD_SPARK = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_FLAME = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_CO2 = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SMOKE = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_SNOW = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_BUBBLE = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_LIGHT_BAR = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_BLINDER = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_STROBE_BAR = wxNewId();
+const long LayoutPanel::ID_ADD_DMX_MOVING_BAR = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SKULL = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SERVO = wxNewId();
 const long LayoutPanel::ID_ADD_DMX_SERVO_3D = wxNewId();
@@ -6339,27 +6345,41 @@ static Model* GetXlightsModel(Model* model, std::string& last_model, xLightsFram
     if (last_model_lc.ends_with(".gdtf")) {
         wxFileInputStream fin(last_model);
         wxZipInputStream zin(fin);
-        wxZipEntry* ent = zin.GetNextEntry();
-
-        while (ent != nullptr) {
-            if (ent->GetName() == "description.xml") {
-                pugi::xml_document gdtf_doc;
+        std::vector<char> description;
+        bool haveDescription = false;
+        // gobo and other wheel images, by file name inside wheels/
+        std::map<std::string, std::vector<uint8_t>> wheelFiles;
+        for (wxZipEntry* ent = zin.GetNextEntry(); ent != nullptr; ent = zin.GetNextEntry()) {
+            wxString name = ent->GetName(wxPATH_UNIX);
+            bool isDescription = name == "description.xml";
+            bool isWheel = name.StartsWith("wheels/") && !ent->IsDir();
+            if (isDescription || isWheel) {
                 wxMemoryOutputStream memStream;
                 zin.Read(memStream);
                 size_t sz = memStream.GetLength();
-                std::vector<char> buf(sz);
-                memStream.CopyTo(buf.data(), sz);
-                gdtf_doc.load_buffer(buf.data(), sz);
-
-                XmlSerialize::GdtfModelData gdtfData;
-                if (XmlSerialize::ParseGdtfDescriptionXml(gdtf_doc, xlights->AllModels, xlights->GetUICallbacks(), cancelled, gdtfData)) {
-                    model = XmlSerialize::CreateDmxModelFromGdtfData(model, gdtfData, xlights->AllModels);
+                if (isDescription) {
+                    description.resize(sz);
+                    memStream.CopyTo(description.data(), sz);
+                    haveDescription = true;
                 } else {
-                    cancelled = true;
+                    std::vector<uint8_t> bytes(sz);
+                    memStream.CopyTo(bytes.data(), sz);
+                    wheelFiles[name.Mid(7).ToStdString()] = std::move(bytes);
                 }
-                break;
             }
-            ent = zin.GetNextEntry();
+            delete ent;
+        }
+        if (haveDescription) {
+            pugi::xml_document gdtf_doc;
+            gdtf_doc.load_buffer(description.data(), description.size());
+
+            XmlSerialize::GdtfModelData gdtfData;
+            if (XmlSerialize::ParseGdtfDescriptionXml(gdtf_doc, xlights->AllModels, xlights->GetUICallbacks(), cancelled, gdtfData)) {
+                XmlSerialize::ExtractGdtfWheelMedia(gdtfData, wheelFiles, xlights->GetShowDirectory());
+                model = XmlSerialize::CreateDmxModelFromGdtfData(model, gdtfData, xlights->AllModels);
+            } else {
+                cancelled = true;
+            }
         }
         return model;
     } else if (!last_model_lc.ends_with(".xmodel")) {
@@ -6591,9 +6611,11 @@ void LayoutPanel::FinalizeModel()
         std::map<std::string, Model*> modelsByFileName;
         glm::vec3 firstModelPos(0.0f);
         glm::vec3 multiModelAnchor(0.0f);
-        if (b != nullptr && (b->GetModelType() == "Import Custom" || b->GetModelType() == "Download"))
+        const bool importingFile = b != nullptr && (b->GetModelType() == "Import Custom" || b->GetModelType() == "Download");
+        if (importingFile)
         {
             xlights->AddTraceMessage("LayoutPanel::FinalizeModel We were downloading or importing.");
+            xlights->AllModels.ClearImportRecord();
             bool cancelled = false;
             auto pos = _newModel->GetBaseObjectScreenLocation().GetWorldPosition();
             firstModelPos = pos;
@@ -6740,6 +6762,34 @@ void LayoutPanel::FinalizeModel()
 
         _newModel->SetLayoutGroup(currentLayoutGroup == "All Models" ? "Default" : currentLayoutGroup);
 
+        if (!additionalModelObjects.empty()) {
+            for (Model* extraModel : additionalModelObjects) {
+                if (extraModel == nullptr) continue;
+                std::string uniqueName = xlights->AllModels.GenerateModelName(extraModel->name);
+                extraModel->name = uniqueName;
+                glm::vec3 origPos = extraModel->GetBaseObjectScreenLocation().GetWorldPosition();
+                glm::vec3 newPos(firstModelPos.x + (origPos.x - multiModelAnchor.x),
+                                 firstModelPos.y + (origPos.y - multiModelAnchor.y),
+                                 firstModelPos.z + (origPos.z - multiModelAnchor.z));
+                extraModel->GetBaseObjectScreenLocation().SetWorldPosition(newPos);
+                extraModel->SetLayoutGroup(currentLayoutGroup == "All Models" ? "Default" : currentLayoutGroup);
+                xlights->AllModels.AddModel(extraModel);
+            }
+            xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS, "FinalizeModel");
+        }
+
+        if (importingFile) {
+            // Every model of the first file is in the show now; point their
+            // references to each other at the names they were given.
+            std::map<std::string, std::string> renames;
+            for (const auto& [fileName, m] : modelsByFileName) {
+                renames[fileName] = m->GetName();
+            }
+            if (!xlights->AllModels.RemapImportedReferences(renames).empty()) {
+                xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS, "FinalizeModel");
+            }
+        }
+
         // Process additional models from multi-select download
         if (!additionalModels.empty()) {
             // Space each model by the actual width of its left neighbour (in layout units)
@@ -6752,6 +6802,12 @@ void LayoutPanel::FinalizeModel()
             float currentX = firstModelPos.x + previousWidth + BATCH_PLACEMENT_PADDING;
 
             for (const auto& modelInfo : additionalModels) {
+                // Each file's models refer to each other only; whatever happens
+                // to this one, its names are applied and forgotten before the next.
+                struct RemapWhenDone {
+                    ModelManager& models;
+                    ~RemapWhenDone() { models.RemapImportedReferences(); }
+                } remapWhenDone{ xlights->AllModels };
                 std::string extraModelPath = modelInfo.modelFile;
                 if (extraModelPath.empty()) continue;
 
@@ -6805,25 +6861,18 @@ void LayoutPanel::FinalizeModel()
             xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS, "FinalizeModel");
         }
 
-        if (!additionalModelObjects.empty()) {
-            for (Model* extraModel : additionalModelObjects) {
-                if (extraModel == nullptr) continue;
-                std::string uniqueName = xlights->AllModels.GenerateModelName(extraModel->name);
-                extraModel->name = uniqueName;
-                glm::vec3 origPos = extraModel->GetBaseObjectScreenLocation().GetWorldPosition();
-                glm::vec3 newPos(firstModelPos.x + (origPos.x - multiModelAnchor.x),
-                                 firstModelPos.y + (origPos.y - multiModelAnchor.y),
-                                 firstModelPos.z + (origPos.z - multiModelAnchor.z));
-                extraModel->GetBaseObjectScreenLocation().SetWorldPosition(newPos);
-                extraModel->SetLayoutGroup(currentLayoutGroup == "All Models" ? "Default" : currentLayoutGroup);
-                xlights->AllModels.AddModel(extraModel);
+        if (importingFile) {
+            const std::string renamed = xlights->AllModels.ImportedNameChangesMessage();
+            xlights->AllModels.ClearImportRecord();
+            if (!renamed.empty()) {
+                // A message box runs a nested event loop; let the import finish
+                // first so the preview never repaints a half-added model.
+                CallAfter([this, renamed]() {
+                    if (auto* ui = xlights->GetUICallbacks()) {
+                        ui->ShowMessage(renamed, "Names Changed");
+                    }
+                });
             }
-            std::map<std::string, std::string> renames;
-            for (const auto& [fileName, m] : modelsByFileName) {
-                renames[fileName] = m->GetName();
-            }
-            xlights->AllModels.RemapMotionParents(renames);
-            xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS, "FinalizeModel");
         }
 
         modelPreview->SetCursor(wxCURSOR_DEFAULT);
@@ -10257,11 +10306,17 @@ void LayoutPanel::DisplayAddDmxPopup() {
     AddObjectButton(mnuObjects, ID_ADD_DMX_GENERAL, "General", add_dmx_general_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_FLOODLIGHT, "Floodlight", add_dmx_floodlight_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_FLOODAREA, "Area Flood", add_dmx_floodlight_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_LIGHT_BAR, "LED Bar", add_dmx_light_bar_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_BLINDER, "Blinder", add_dmx_blinder_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_STROBE_BAR, "Strobe Bar", add_dmx_strobe_bar_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_MOVING_BAR, "Moving Bar", add_dmx_moving_bar_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_FOUNTAIN, "Fountain", add_dmx_fountain_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_COLD_SPARK, "Cold Spark", add_dmx_cold_spark_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_FLAME, "Flame", add_dmx_flame_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_CO2, "CO2 Jet", add_dmx_co2_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_SMOKE, "Smoke Machine", add_dmx_smoke_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_SNOW, "Snow Machine", add_dmx_snow_xpm);
+    AddObjectButton(mnuObjects, ID_ADD_DMX_BUBBLE, "Bubble Machine", add_dmx_bubble_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_MOVING_HEAD_ADV, "Moving Head Adv", dmx_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_MOVING_HEAD, "Moving Head", add_dmx_moving_head_xpm);
     AddObjectButton(mnuObjects, ID_ADD_DMX_SERVO, "Servo", add_dmx_servo_xpm);
@@ -10315,6 +10370,36 @@ void LayoutPanel::OnAddDmxPopup(wxCommandEvent& event)
     else if (id == ID_ADD_DMX_SMOKE) {
         spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_SMOKE");
         selectedDmxModelType = "DmxSmoke";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_SNOW) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_SNOW");
+        selectedDmxModelType = "DmxSnow";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_BUBBLE) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_BUBBLE");
+        selectedDmxModelType = "DmxBubble";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_LIGHT_BAR) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_LIGHT_BAR");
+        selectedDmxModelType = "DmxLightBar";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_BLINDER) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_BLINDER");
+        selectedDmxModelType = "DmxBlinder";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_STROBE_BAR) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_STROBE_BAR");
+        selectedDmxModelType = "DmxStrobeBar";
+        object_created = true;
+    }
+    else if (id == ID_ADD_DMX_MOVING_BAR) {
+        spdlog::debug("OnAddDmxPopup - ID_ADD_DMX_MOVING_BAR");
+        selectedDmxModelType = "DmxMovingBar";
         object_created = true;
     }
     else if (id == ID_ADD_DMX_FLOODAREA) {

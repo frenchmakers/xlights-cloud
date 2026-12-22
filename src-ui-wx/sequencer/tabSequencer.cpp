@@ -404,10 +404,16 @@ void xLightsFrame::CheckForAndCreateDefaultPerpective()
         UnsavedRgbEffectsChanges = { true, "default perspective created" };
         UpdateLayoutSave();
     } else {
-        for (auto& p : _perspectives) {
-            if (!p.name.empty() && p.name == _currentPerspectiveName) {
-                mCurrentPerpective = &p;
-            }
+        RepointCurrentPerspective();
+    }
+}
+
+void xLightsFrame::RepointCurrentPerspective()
+{
+    mCurrentPerpective = nullptr;
+    for (auto& p : _perspectives) {
+        if (!p.name.empty() && p.name == _currentPerspectiveName) {
+            mCurrentPerpective = &p;
         }
     }
 }
@@ -595,29 +601,10 @@ void xLightsFrame::CheckForValidModels()
     bool ringBell = _promptBatchRenderIssues;
 
     if ((!_renderMode && !_checkSequenceMode) || _promptBatchRenderIssues) {
-        for (int x = _sequenceElements.GetElementCount() - 1; x >= 0; x--) {
-            Element* element = _sequenceElements.GetElement(x);
-            if (element && ElementType::ELEMENT_TYPE_MODEL == element->GetType()) {
-                std::string name = element->GetModelName();
-                
-                if (AllModels[name] == nullptr && element->GetEffectCount()>0) {
-                    //check to see if we have an alias
-                    for (const auto& it : AllModels) {
-                        if (it.second->IsAlias(name, true)) {
-                            //this will map to an alias later, skip it
-                        } else if (it.second->IsAlias(name, false)) {
-                            int numfx = element->GetEffectCount(); // useful info for user
-                            std::string desc = name + "(" + std::to_string(numfx) + ")";
-                            missingModels.push_back(desc); // show which ones have effects (tells user how important)
-                        }
-                    }
-                    
-                }
-                //remove the current models from the list so we don't end up with the same model represented twice
-                Remove(AllNames, name);
-                Remove(ModelNames, name);
-            }
-        }
+        MissingModelScan scan = ScanForMissingModels();
+        missingModels = std::move(scan.missing);
+        AllNames = std::move(scan.availableNames);
+        ModelNames = std::move(scan.availableModels);
     }
 
     bool mapall = false;
@@ -1061,7 +1048,12 @@ void xLightsFrame::LoadSequencer(SequenceFile& xml_file, pugi::xml_document& doc
 
     spdlog::debug("Sequence all loaded.");
 
-    if ((!_renderMode && !_checkSequenceMode) || _promptBatchRenderIssues) {
+    // Runs every time, including during a batch render where the popups it may
+    // show are suppressed (_promptBatchRenderIssues false) - it still needs to
+    // report into the progress dialog's Issues column (see ValidateEffectAssets).
+    // The Batch Render dialog can turn it off for a batch (it stats every
+    // referenced file, which is slow on network/cloud show folders).
+    if (!_checkSequenceMode && (!_renderMode || _batchRenderValidateAssets)) {
         ValidateEffectAssets();
     }
 
@@ -3193,8 +3185,12 @@ bool xLightsFrame::ApplySetting(wxString name, const wxString &value, int count)
 			wxSpinCtrl* ctrl = (wxSpinCtrl*)CtrlWin;
 			ctrl->SetValue(wxAtoi(value));
 		} else if (name.StartsWith("ID_CHOICE")) {
+			// A choice paired with a radio (State/Faces: state or phoneme vs timing
+			// track) only selects its radio when it holds a value. Effects can store
+			// the unused source as an empty key (e.g. E_CHOICE_State_TimingTrack=),
+			// which would otherwise flip the panel to that source and write it back.
 			wxString nn = "IDD_RADIOBUTTON" + name.SubString(9, name.size());
-			wxRadioButton *b = (wxRadioButton*)wxWindow::FindWindowByName(nn, ContextWin);
+			wxRadioButton *b = value.empty() ? nullptr : (wxRadioButton*)wxWindow::FindWindowByName(nn, ContextWin);
 			if (b != nullptr) {
 				b->SetValue(true);
 				wxCommandEvent evt(wxEVT_RADIOBUTTON, b->GetId());
@@ -3485,7 +3481,8 @@ void xLightsFrame::ViewSizePreferencesChanged()
     mGridSpacingPreference = mGridSpacing;
     mIconSizePreference = mIconSize;
 
-    if (mCurrentPerpective != nullptr) {
+    if (mCurrentPerpective != nullptr &&
+        (mCurrentPerpective->gridSpacing != mGridSpacing || mCurrentPerpective->iconSize != mIconSize)) {
         CapturePerspectiveViewSettings(*mCurrentPerpective);
         MarkRgbEffectsChanged();
     }

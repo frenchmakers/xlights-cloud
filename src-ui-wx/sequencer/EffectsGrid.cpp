@@ -2450,10 +2450,12 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
                         if (el == nullptr) continue;
                         for (int i = 0; i < el->GetEffectCount(); i++) {
                             Effect* e = el->GetEffect(i);
-                            if (e->GetSelected() != EFFECT_NOT_SELECTED)
-                                mAdditiveDragBaseSelection.push_back(e);
+                            int selection = e->GetSelected();
+                            if (selection != EFFECT_NOT_SELECTED)
+                                mAdditiveDragBaseSelection.emplace_back(e, selection);
                         }
                     }
+                    mAdditiveDragBaseChangeCount = mSequenceElements->GetChangeCount() + mSequenceElements->GetMasterViewChangeCount();
                     EstablishSelectionRectangle();
                 } else {
                     mDragAddToSelection = false;
@@ -4241,11 +4243,12 @@ void EffectsGrid::mouseReleased(wxMouseEvent& event) {
             UnsetToolTip();
             mDragging = false;
             mDragThresholdExceeded = false;
-            mDragAddToSelection = false;
-            mAdditiveDragBaseSelection.clear();
-            if ((mDragStartX == event.GetX() && mDragStartY == event.GetY()) || (mSequenceElements->GetNumberOfActiveTimingEffects() > 0)) {
+            bool clicked = mDragStartX == event.GetX() && mDragStartY == event.GetY();
+            if (clicked || (!mDragAddToSelection && mSequenceElements->GetNumberOfActiveTimingEffects() > 0)) {
                 checkForEmptyCell = true;
             }
+            mDragAddToSelection = false;
+            mAdditiveDragBaseSelection.clear();
         } else if (!event.ControlDown()) {
             checkForEmptyCell = true;
         }
@@ -7385,13 +7388,25 @@ void EffectsGrid::UpdateZoomPosition(int time) const {
     mTimeline->SetZoomMarkerMS(time);
 }
 
-void EffectsGrid::EstablishSelectionRectangle() {
-    if (mDragAddToSelection) {
-        for (Effect* e : mAdditiveDragBaseSelection)
-            e->SetSelected(EFFECT_SELECTED);
-    } else {
-        mSequenceElements->UnSelectAllEffects();
+void EffectsGrid::RestoreAdditiveDragBaseSelection() {
+    if (!mDragging || !mDragAddToSelection) {
+        return;
     }
+    // Undo (Ctrl is already down) or a collaboration edit can delete effects mid-drag.
+    const unsigned int changeCount = mSequenceElements->GetChangeCount() + mSequenceElements->GetMasterViewChangeCount();
+    if (changeCount != mAdditiveDragBaseChangeCount) {
+        mAdditiveDragBaseChangeCount = changeCount;
+        std::erase_if(mAdditiveDragBaseSelection, [this](const auto& entry) { return !mSequenceElements->IsValidEffect(entry.first); });
+    }
+    // The selection values are bit flags (LT | RT == SELECTED), so OR-ing keeps whatever
+    // the marquee selected and merges a saved edge into it.
+    for (const auto& [effect, selection] : mAdditiveDragBaseSelection) {
+        effect->SetSelected(effect->GetSelected() | selection);
+    }
+}
+
+void EffectsGrid::EstablishSelectionRectangle() {
+    mSequenceElements->UnSelectAllEffects();
     int first_row = mSequenceElements->GetFirstVisibleModelRow();
     int row1 = GetRow(mDragStartY);
     if (row1 >= mSequenceElements->GetNumberOfTimingRows()) {
@@ -7437,6 +7452,7 @@ void EffectsGrid::EstablishSelectionRectangle() {
         UpdateSelectedEffects();
     } else {
         mSequenceElements->SelectEffectsInRowAndTimeRange(row1 - first_row, row2 - first_row, startTime, endTime);
+        RestoreAdditiveDragBaseSelection();
     }
     SetRCToolTip();
 }
@@ -7447,10 +7463,6 @@ void EffectsGrid::UpdateSelectionRectangle() {
     }
     UnselectEffect();
     mSequenceElements->UnSelectAllEffects();
-    if (mDragAddToSelection) {
-        for (Effect* e : mAdditiveDragBaseSelection)
-            e->SetSelected(EFFECT_SELECTED);
-    }
 
     if (GetRow(mDragEndY) < mSequenceElements->GetNumberOfTimingRows()) {
         mRangeEndRow = GetRow(mDragEndY);
@@ -7471,6 +7483,8 @@ void EffectsGrid::UpdateSelectionRectangle() {
                 mRangeEndCol = timingIndex;
             }
             UpdateSelectedEffects();
+        } else {
+            RestoreAdditiveDragBaseSelection();
         }
     } else {
         int row1 = mRangeStartRow;
@@ -7484,9 +7498,11 @@ void EffectsGrid::UpdateSelectionRectangle() {
         if (startTime > endTime) {
             std::swap(startTime, endTime);
         }
+        // Choose the panel's effect before the saved selection is restored, so it is one the marquee picked.
         if (mSequenceElements->SelectEffectsInRowAndTimeRange(row1, row2, startTime, endTime)) {
             SetFirstEffectSelected();
         }
+        RestoreAdditiveDragBaseSelection();
     }
     SetRCToolTip();
 }
@@ -7537,8 +7553,11 @@ void EffectsGrid::UpdateSelectedEffects() {
             } else {
                 SetFirstEffectSelected();
             }
+            RestoreAdditiveDragBaseSelection();
+            return;
         }
     }
+    RestoreAdditiveDragBaseSelection();
 }
 
 int EffectsGrid::GetEffectRow(Effect* ef) {

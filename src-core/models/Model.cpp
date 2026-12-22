@@ -596,6 +596,20 @@ void Model::UpdateFaceInfoNodes()
     }
 }
 
+void Model::SetStateInfo(FaceStateData const& info)
+{
+    stateInfo = info;
+    // The State effect lowercases its tokens before matching, so stored state names must be lowercase too
+    for (auto& [setName, entries] : stateInfo) {
+        for (auto& [key, value] : entries) {
+            if (EndsWith(key, "-Name")) {
+                value = Lower(value);
+            }
+        }
+    }
+    UpdateStateInfoNodes();
+}
+
 void Model::UpdateStateInfoNodes()
 {
     stateInfoNodes = ComputeStateInfoNodes(stateInfo);
@@ -685,15 +699,6 @@ std::string Model::SerialiseState() const
     return res;
 }
 
-void Model::AddModelGroups(pugi::xml_node n, const std::string& name, bool& merge, bool& ask)
-{
-    std::string grpModels = n.attribute("models").as_string("");
-    if (grpModels.empty())
-        return;
-
-    const_cast<ModelManager&>(modelManager).AddModelGroups(n, name, merge, ask);
-}
-
 void Model::ImportExtraModels(pugi::xml_node n, ModelManager& modelMgr, const std::string& layoutGroup) {
 
     int x = GetHcenterPos();
@@ -701,14 +706,12 @@ void Model::ImportExtraModels(pugi::xml_node n, ModelManager& modelMgr, const st
 
     // import the shadow models as well
     for (auto m = n.first_child(); m; m = m.next_sibling()) {
-        bool cancelled = false;
-        Model* model = modelMgr.CreateDefaultModel("Custom", "1"); // start with a custom model
-        // only its cancelled answer is used; the model itself is deserialized again below
-        delete model->CreateDefaultModelFromSavedModelNode(model, m, modelMgr, cancelled);
+        // Read once: a read has side effects (the model's groups, its own
+        // shadow models, the names the import records).
         XmlSerializer serializer;
-        model = serializer.DeserializeModel(m, modelMgr, true);
+        Model* model = serializer.DeserializeModel(m, modelMgr, true);
 
-        if (!cancelled && model != nullptr) {
+        if (model != nullptr) {
             x += 20;
             model->SetLayoutGroup(layoutGroup);
             model->Selected(false);
@@ -1182,9 +1185,58 @@ void Model::Setup()
     if (swElapsed > 10) {
         spdlog::debug("{} model {} took {}ms to initialise.", DisplayAsTypeToString(DisplayAs).c_str(), (const char*)name.c_str(), swElapsed);
     }
+    PrepareSubModels();
     for (auto &sm : subModels) {
         sm->Setup();
     }
+}
+
+NodeBaseClass* Model::CreateSubModelNode(size_t idx) const
+{
+    return Nodes[idx]->clone();
+}
+
+static SubModel* NewDefaultSubModel(Model* model, const Model::DefaultSubModel& d)
+{
+    auto* sm = new SubModel(model, d.name, false, true, "Default");
+    model->AddSubmodel(sm);
+    for (const auto& line : d.lines) {
+        sm->AddDefaultBuffer(line);
+    }
+    sm->CheckDuplicates();
+    return sm;
+}
+
+int Model::AddDefaultSubModels()
+{
+    int added = 0;
+    for (const auto& d : GetDefaultSubModels()) {
+        if (GetSubModel(d.name) == nullptr) {
+            NewDefaultSubModel(this, d);
+            ++added;
+        }
+    }
+    return added;
+}
+
+void Model::PrepareSubModels()
+{
+    std::vector<DefaultSubModel> now = GetDefaultSubModels();
+    if (_defaultSubModelsKnown && now != _defaultSubModels) {
+        for (const auto& d : now) {
+            auto was = std::find_if(_defaultSubModels.begin(), _defaultSubModels.end(), [&d](const DefaultSubModel& o) { return o.name == d.name; });
+            auto* sm = dynamic_cast<SubModel*>(GetSubModel(d.name));
+            if (was == _defaultSubModels.end()) {
+                if (sm == nullptr) {
+                    NewDefaultSubModel(this, d);
+                }
+            } else if (sm != nullptr && was->lines != d.lines && sm->HasDefaultLayout(was->lines)) {
+                sm->SetRangeLines(d.lines);
+            }
+        }
+    }
+    _defaultSubModels = std::move(now);
+    _defaultSubModelsKnown = true;
 }
 
 std::string Model::GetControllerConnectionString() const
@@ -1937,6 +1989,11 @@ bool Model::IsDmxBufferStyle(const std::string& style) const {
     return IsDmxDisplayType(DisplayAs);
 }
 
+const std::string& Model::GetDmxEffectBufferStyle() const {
+    static const std::string none;
+    return none;
+}
+
 const std::string Model::AdjustBufferStyle(const std::string &style) const {
     auto styles = GetBufferStyles();
     if (std::find(styles.begin(), styles.end(), style) == styles.end()) {
@@ -2559,7 +2616,8 @@ uint32_t Model::GetNodeNumber(size_t nodenum) const
     if (nodenum >= Nodes.size())
         return 0;
     int sn = Nodes[nodenum]->StringNum;
-    return (Nodes[nodenum]->ActChan - stringStartChan[sn]) / 3 + sn * NodesPerString() + 1;
+    int chanPerNode = std::max(1, (int)Nodes[nodenum]->GetChanCount());
+    return (Nodes[nodenum]->ActChan - stringStartChan[sn]) / chanPerNode + sn * NodesPerString() + 1;
 }
 
 uint32_t Model::GetNodeNumber(int bufY, int bufX) const
@@ -3177,7 +3235,7 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
 
     ModelScreenLocation& screenLocation = GetModelScreenLocation();
     screenLocation.PrepareToDraw(is_3d, allowSelected);
-    PreparePreviewMotion(is_3d, allowSelected);
+    PreparePreviewMotion(is_3d, allowSelected, preview);
 
     const std::string& cacheFamily = allowSelected
                                          ? (is_3d ? LAYOUT_PREVIEW_CACHE_3D : LAYOUT_PREVIEW_CACHE_2D)
@@ -4755,7 +4813,7 @@ void Model::SetMotionParent(const std::string& model, const std::string& part)
     _motionParentPart = model.empty() ? std::string() : part;
 }
 
-bool Model::GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const
+bool Model::GetMotionTransform(bool is_3d, const std::string& preview, glm::mat4& motion, int depth) const
 {
     // a skull on an arm on a body is three levels; the cap also stops cycles
     static constexpr int MAX_MOTION_DEPTH = 8;
@@ -4767,12 +4825,12 @@ bool Model::GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const
         return false;
     }
     glm::mat4 partMotion(1.0f);
-    bool moved = parent->GetPartMotion(_motionParentPart, is_3d, partMotion);
+    bool moved = parent->GetPartMotion(_motionParentPart, is_3d, preview, partMotion);
     if (!moved) {
         partMotion = glm::mat4(1.0f);
     }
     glm::mat4 ancestors;
-    if (parent->GetMotionTransform(is_3d, ancestors, depth + 1)) {
+    if (parent->GetMotionTransform(is_3d, preview, ancestors, depth + 1)) {
         partMotion = ancestors * partMotion;
         moved = true;
     }
@@ -4782,7 +4840,7 @@ bool Model::GetMotionTransform(bool is_3d, glm::mat4& motion, int depth) const
     return moved;
 }
 
-void Model::PreparePreviewMotion(bool is_3d, bool allowSelected)
+void Model::PreparePreviewMotion(bool is_3d, bool allowSelected, const IModelPreview* preview)
 {
     // A submodel shares its parent's screen location, so it has to follow
     // the parent's motion rather than clear it.
@@ -4791,7 +4849,7 @@ void Model::PreparePreviewMotion(bool is_3d, bool allowSelected)
         owner = static_cast<const SubModel*>(this)->GetParent();
     }
     glm::mat4 motion;
-    if (!allowSelected && owner != nullptr && owner->GetMotionTransform(is_3d, motion)) {
+    if (!allowSelected && owner != nullptr && owner->GetMotionTransform(is_3d, preview != nullptr ? preview->getName() : std::string(), motion)) {
         GetModelScreenLocation().SetPreviewMotion(motion);
     } else {
         GetModelScreenLocation().ClearPreviewMotion();
@@ -5135,6 +5193,18 @@ std::string Model::DetermineClass(const std::string& displayAs, bool isSingingFa
 
     if (displayAs == "DmxSmoke") {
         return "Smoke Machine";
+    }
+
+    if (displayAs == "DmxSnow") {
+        return "Snow Machine";
+    }
+
+    if (displayAs == "DmxBubble") {
+        return "Bubble Machine";
+    }
+
+    if (displayAs == "DmxLightBar") {
+        return "Light Bar";
     }
 
     if (displayAs == "DmxGeneral" || displayAs == "DmxServo" || displayAs == "DmxSkull") {

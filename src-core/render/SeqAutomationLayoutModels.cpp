@@ -40,6 +40,23 @@
 
 namespace SeqAuto {
 
+// Model, group and view object names share one space. The editors strip
+// these characters from a name, so a name that has any is refused rather than
+// quietly changed.
+bool ValidLayoutName(const std::string& name, std::string& why) {
+    if (name.empty()) {
+        why = "the name is empty";
+        return false;
+    }
+    // SafeModelName strips only tab, CR and LF; the message promises every control character.
+    const bool control = std::any_of(name.begin(), name.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; });
+    if (control || Model::SafeModelName(name) != name) {
+        why = "names can't start or end with a space or contain , ~ ! ; < > \" ' & : | / \\ @ or control characters";
+        return false;
+    }
+    return true;
+}
+
 namespace {
 
 // What CreateDefaultModel builds. It reports anything else through a dialog,
@@ -69,6 +86,9 @@ const ModelTypeInfo kModelTypes[] = {
     { "DmxServo3Axis", "DMX servo with three axes" },
     { "DmxSkull", "DMX skull" },
     { "DmxSmoke", "DMX smoke machine" },
+    { "DmxSnow", "DMX snow machine" },
+    { "DmxBubble", "DMX bubble machine" },
+    { "DmxLightBar", "DMX light bar, blinder, moving bar or other multi-cell fixture" },
     { "Icicles", "Icicles" },
     { "Image", "A picture shown in the layout" },
     { "Label", "A text label" },
@@ -91,21 +111,6 @@ bool KnownModelType(const std::string& type) {
 bool NameTaken(pugi::xml_node root, const std::string& name) {
     LayoutKind k;
     return (bool)FindLayoutRecord(root, name, std::nullopt, k);
-}
-
-// Model, group and view object names share one space. The editors strip
-// these characters from a name, so a name that has any is refused rather than
-// quietly changed.
-bool ValidName(const std::string& name, std::string& why) {
-    if (name.empty()) {
-        why = "the name is empty";
-        return false;
-    }
-    if (Model::SafeModelName(name) != name) {
-        why = "names can't start or end with a space or contain , ~ ! ; < > \" ' & : | / \\ @ or control characters";
-        return false;
-    }
-    return true;
 }
 
 // `base`, then base-2, base-3 ... the first name no record has.
@@ -377,7 +382,7 @@ SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const 
     std::string name;
     if (!wanted.empty()) {
         std::string why;
-        if (!ValidName(wanted, why)) return BadArgs(at + "'" + wanted + "' can't be a name: " + why + ". Nothing was changed.");
+        if (!ValidLayoutName(wanted, why)) return BadArgs(at + "'" + wanted + "' can't be a name: " + why + ". Nothing was changed.");
         if (NameTaken(root, wanted)) return Refused(at + "the name '" + wanted + "' is already used by a model, group or view object. Nothing was changed.");
         name = wanted;
     } else {
@@ -480,7 +485,7 @@ SeqAutomationResult CmdRenameModel(ISeqAutomationHost& host, const nlohmann::jso
     if (from.empty() || to.empty()) return BadArgs("'from' (the current name) and 'to' (the new name) are required.");
     if (from == to) return BadArgs("'from' and 'to' are the same name.");
     std::string why;
-    if (!ValidName(to, why)) return BadArgs("'" + to + "' can't be a name: " + why + ".");
+    if (!ValidLayoutName(to, why)) return BadArgs("'" + to + "' can't be a name: " + why + ".");
     // The sequence's timing tracks are rows named like models; the row rename
     // would fail and the effects on the model's row be left behind.
     if (host.HasOpenSequence()) {
@@ -673,7 +678,7 @@ SeqAutomationResult CmdSetGroup(ISeqAutomationHost& host, const nlohmann::json& 
         if (!rec) {
             if (!create) return NotFound("No group named '" + name + "'. Pass create:true to make one.");
             std::string why;
-            if (!ValidName(name, why)) return BadArgs("'" + name + "' can't be a name: " + why + ".");
+            if (!ValidLayoutName(name, why)) return BadArgs("'" + name + "' can't be a name: " + why + ".");
             rec = LayoutSection(root, LayoutKind::Group).append_child("modelGroup");
             LayoutRecords::SetAttribute(rec, "name", name);
             LayoutRecords::SetAttribute(rec, "DisplayAs", "ModelGroup");
@@ -742,7 +747,7 @@ void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
                     "Explain one model type (from listModelTypes): every attribute a client can set, with the exact stored key, a label, "
                     "what it means for this type (counts, start corner, DMX channel settings...), value type, default, range, choices with "
                     "their stored values and units; what the model's location (center, start/end, points) means relative to its lights; "
-                    "its buffer styles and what they do; and notes such as, for DMX emitters (cold spark, fountain, CO2, flame, smoke), the "
+                    "its buffer styles and what they do; and notes such as, for DMX emitters (cold spark, fountain, CO2, flame, smoke, snow, bubble), the "
                     "channel layout, calibration, arm/safety windows and the warm-up Check Sequence enforces. 'common' are the attributes "
                     "every type has (string type, pixel style, start channel...). Without a type, lists the types and the common "
                     "attributes.",
