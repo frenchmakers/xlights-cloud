@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       deps:
-        description: "Dependency bundle tag to use instead of ci_scripts/deps_version.txt (e.g. xlights_2026.22). The official bundles since xlights_2026.23 are built with Xcode 27, newer than the GitHub runners."
+        description: "Dependency bundle tag to use instead of ci_scripts/deps_version.txt (e.g. xlights_2026.22)."
         required: false
         default: ""
 
@@ -22,7 +22,10 @@ permissions:
 jobs:
   apple:
     name: ${{ matrix.name }}
-    runs-on: macos-26
+    # The official dependency bundles since xlights_2026.23 are built with Xcode 27.2.
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 240
     # The full iPad library also builds the official SwiftUI app sources, which
     # this repository does not change; a failure there is reported but does not
