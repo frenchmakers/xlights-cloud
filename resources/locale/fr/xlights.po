@@ -1036,132 +1036,132 @@ msgstr "Durée (ms)"
 
 #: resources/effectmetadata/SFX.json
 msgid "Low Level"
-msgstr ""
+msgstr "Niveau bas"
 
 #: resources/effectmetadata/SFX.json
 msgid "Waves"
-msgstr ""
+msgstr "Vagues"
 
 #: resources/effectmetadata/SFX.json
 msgid "Overlap"
-msgstr ""
+msgstr "Chevauchement"
 
 #: resources/effectmetadata/SFX.json
 msgid "Start At"
-msgstr ""
+msgstr "Commencer à"
 
 #: resources/effectmetadata/SFX.json
 msgid "Shot Order"
-msgstr ""
+msgstr "Ordre des tirs"
 
 #: resources/effectmetadata/SFX.json
 msgid "Shot Length (ms)"
-msgstr ""
+msgstr "Durée du tir (ms)"
 
 #: resources/effectmetadata/SFX.json
 msgid "Hold For Mark Length"
-msgstr ""
+msgstr "Tenir pendant la durée du repère"
 
 #: resources/effectmetadata/SFX.json
 msgid "Land On Next Head"
-msgstr ""
+msgstr "Arriver sur la tête suivante"
 
 #: resources/effectmetadata/SFX.json
 msgid "Cross Lean"
-msgstr ""
+msgstr "Inclinaison croisée"
 
 #: resources/effectmetadata/SFX.json
 msgid "Shape Plays"
-msgstr ""
+msgstr "Lecture de la forme"
 
 #: resources/effectmetadata/SFX.json
 msgid "Between Turns"
-msgstr ""
+msgstr "Entre les tours"
 
 #: resources/effectmetadata/SFX.json
 msgid "Drive By Audio"
-msgstr ""
+msgstr "Piloté par l'audio"
 
 #: resources/effectmetadata/SFX.json
 #, c-format
 msgid "Audio Gain (%)"
-msgstr ""
+msgstr "Gain audio (%)"
 
 #: resources/effectmetadata/SFX.json
 msgid "Audio Rise (ms)"
-msgstr ""
+msgstr "Montée audio (ms)"
 
 #: resources/effectmetadata/SFX.json
 msgid "Audio Fall (ms)"
-msgstr ""
+msgstr "Descente audio (ms)"
 
 #: resources/effectmetadata/SFX.json
 msgid "Onset Sensitivity"
-msgstr ""
+msgstr "Sensibilité aux attaques"
 
 #: resources/effectmetadata/SFX.json
 msgid "Lowest Note"
-msgstr ""
+msgstr "Note la plus basse"
 
 #: resources/effectmetadata/SFX.json
 msgid "Highest Note"
-msgstr ""
+msgstr "Note la plus haute"
 
 #: resources/effectmetadata/SFX.json
 msgid "Hit On Time"
-msgstr ""
+msgstr "Frapper à temps"
 
 #: resources/effectmetadata/SFX.json
 msgid "Turns By"
-msgstr ""
+msgstr "Tours par"
 
 #: resources/effectmetadata/SFX.json
 msgid "Order"
-msgstr ""
+msgstr "Ordre"
 
 #: resources/effectmetadata/SFX.json
 msgid "Level Heads Together"
-msgstr ""
+msgstr "Même niveau pour toutes les têtes"
 
 #: resources/effectmetadata/SFX.json
 msgid "Heads"
-msgstr ""
+msgstr "Têtes"
 
 #: resources/effectmetadata/SFX.json
 msgid "Every Nth"
-msgstr ""
+msgstr "Une sur N"
 
 #: resources/effectmetadata/SFX.json
 msgid "First Head"
-msgstr ""
+msgstr "Première tête"
 
 #: resources/effectmetadata/SFX.json
 msgid "Last Head"
-msgstr ""
+msgstr "Dernière tête"
 
 #: resources/effectmetadata/SFX.json
 msgid "Strobe Rate"
-msgstr ""
+msgstr "Vitesse du flash"
 
 #: resources/effectmetadata/SFX.json
 msgid "Strobe Follows Level"
-msgstr ""
+msgstr "Le flash suit le niveau"
 
 #: resources/effectmetadata/SFX.json
 msgid "Aim"
-msgstr ""
+msgstr "Visée"
 
 #: resources/effectmetadata/SFX.json
 msgid "Aim Cycles"
-msgstr ""
+msgstr "Cycles de visée"
 
 #: resources/effectmetadata/SFX.json
 msgid "Aim Range"
-msgstr ""
+msgstr "Amplitude de visée"
 
 #: resources/effectmetadata/SFX.json
 msgid "Random Patterns May Fire"
-msgstr ""
+msgstr "Tirs autorisés avec les motifs aléatoires"
 
 #: resources/effectmetadata/Servo.json
 msgid "Base Channel"
@@ -3649,11 +3649,11 @@ msgstr "Va à la fin de la chanson."
 
 #: src-ui-wx/app-shell/KeyBindings.cpp:375
 msgid "Step back one sequence frame."
-msgstr ""
+msgstr "Recule d'une image de la séquence."
 
 #: src-ui-wx/app-shell/KeyBindings.cpp:376
 msgid "Step forward one sequence frame."
-msgstr ""
+msgstr "Avance d'une image de la séquence."
 
 #: src-ui-wx/app-shell/KeyBindings.cpp:377
 msgid "Stop sequence playback."
@@ -3841,7 +3841,7 @@ msgstr "Modifie les données du modèle personnalisé."
 
 #: src-ui-wx/app-shell/KeyBindings.cpp:426
 msgid "Zoom the layout view to fit the selected models, or the whole layout if nothing is selected."
-msgstr ""
+msgstr "Ajuste le zoom de la disposition aux modèles sélectionnés, ou à toute la disposition si rien n'est sélectionné."
 
 #: src-ui-wx/app-shell/KeyBindings.cpp:427
 msgid "Toggle (Enable/Disable) rendering of the selected model in the sequencer"
@@ -4164,7 +4164,7 @@ msgstr "Appliquer"
 
 #: src-ui-wx/app-shell/SplashDialog.cpp:126
 msgid "Starting xLights..."
-msgstr ""
+msgstr "Démarrage de xLights..."
 
 #: src-ui-wx/app-shell/TabConvert.cpp:772
 msgid "Export Model Video"
@@ -4400,11 +4400,11 @@ msgstr "Conflit de nom modèle/groupe"
 
 #: src-ui-wx/app-shell/TabSequence.cpp:1948
 msgid "Loading model groups..."
-msgstr ""
+msgstr "Chargement des groupes de modèles..."
 
 #: src-ui-wx/app-shell/TabSequence.cpp:1980
 msgid "Building the model list..."
-msgstr ""
+msgstr "Création de la liste des modèles..."
 
 #: src-ui-wx/app-shell/TabSequence.cpp:2088 src-ui-wx/app-shell/TabSequence.cpp:2196
 msgid "Checking sequence "
@@ -4474,7 +4474,7 @@ msgstr "Fichier d'effets RGB invalide... création d'un fichier par défaut."
 #: src-ui-wx/app-shell/TabSequence.cpp:2700
 #, c-format
 msgid "%s     Render incomplete, some models may be dark. Render All and save again."
-msgstr ""
+msgstr "%s     Rendu incomplet, certains modèles peuvent rester éteints. Lancez Tout rendre et enregistrez à nouveau."
 
 #: src-ui-wx/app-shell/TabSequence.cpp:2821
 msgid "Sequences cannot be saved in read only mode!"
@@ -4490,7 +4490,7 @@ msgstr "Rendu de tous les calques"
 
 #: src-ui-wx/app-shell/TabSequence.cpp:2954
 msgid "Render incomplete, some models may be dark. Render All again."
-msgstr ""
+msgstr "Rendu incomplet, certains modèles peuvent rester éteints. Relancez Tout rendre."
 
 #: src-ui-wx/app-shell/TabSequence.cpp:2956
 #, c-format
@@ -4891,7 +4891,7 @@ msgstr "Une autre"
 
 #: src-ui-wx/app-shell/TipOfTheDayDialog.cpp:358
 msgid "<html><body><p>Couldn't load this tip. Check your network connection.</p></body></html>"
-msgstr ""
+msgstr "<html><body><p>Impossible de charger cette astuce. Vérifiez votre connexion réseau.</p></body></html>"
 
 #: src-ui-wx/app-shell/UpdaterDialog.cpp:110
 msgid "Downloading update"
@@ -4981,7 +4981,7 @@ msgstr "Téléchargement du script..."
 
 #: src-ui-wx/automation/ScriptsDialog.cpp:87
 msgid "Select the Lua/Python Script to Run."
-msgstr ""
+msgstr "Sélectionnez le script Lua/Python à exécuter."
 
 #: src-ui-wx/color/ColorCurveDialog.cpp:111
 msgid "Color Curve"
@@ -9441,6 +9441,8 @@ msgid ""
 "The export is rendered at the chosen resolution, independent of the House\n"
 "Preview pane's current on-screen size."
 msgstr ""
+"L'export est rendu à la résolution choisie, quelle que soit la taille\n"
+"actuelle de l'aperçu de la maison à l'écran."
 
 #: src-ui-wx/layout/HousePreviewExportOptionsDialog.cpp:35
 #, c-format
@@ -10373,23 +10375,23 @@ msgstr "Rétablir le point de vue par défaut"
 
 #: src-ui-wx/layout/LayoutPanel.cpp:8417
 msgid "Show View Cube"
-msgstr ""
+msgstr "Afficher le cube de vue"
 
 #: src-ui-wx/layout/LayoutPanel.cpp:8418
 msgid "Orthographic View"
-msgstr ""
+msgstr "Vue orthographique"
 
 #: src-ui-wx/layout/LayoutPanel.cpp:8420
 msgid "Show Orthographic Grid"
-msgstr ""
+msgstr "Afficher la grille orthographique"
 
 #: src-ui-wx/layout/LayoutPanel.cpp:8423
 msgid "Snap to Models"
-msgstr ""
+msgstr "Aimanter aux modèles"
 
 #: src-ui-wx/layout/LayoutPanel.cpp:8424
 msgid "Snap to Grid"
-msgstr ""
+msgstr "Aimanter à la grille"
 
 #: src-ui-wx/layout/LayoutPanel.cpp:8426
 msgid "Save Current ViewPoint"
@@ -10464,11 +10466,11 @@ msgstr "Afficher le canal de début"
 
 #: src-ui-wx/layout/LayoutPrintPreviewDialog.cpp:360
 msgid "Label Size (pt):"
-msgstr ""
+msgstr "Taille des étiquettes (pt) :"
 
 #: src-ui-wx/layout/LayoutPrintPreviewDialog.cpp:363
 msgid "Text size when printed on Letter or A4 paper."
-msgstr ""
+msgstr "Taille du texte imprimé sur papier Letter ou A4."
 
 #: src-ui-wx/layout/LayoutPrintPreviewDialog.cpp:366
 msgid "Label Color:"
@@ -10636,7 +10638,7 @@ msgstr ""
 
 #: src-ui-wx/layout/ModelPreview.cpp:1628
 msgid "Orthographic"
-msgstr ""
+msgstr "Orthographique"
 
 #: src-ui-wx/layout/ModelPreview.cpp:173
 msgctxt "menu"
@@ -14255,11 +14257,11 @@ msgstr "La façon dont la couleur d'un pixel arrive aux cellules. Mix : la part 
 
 #: src-ui-wx/modelproperties/adapters/DmxLightBarPropertyAdapter.cpp:75
 msgid "Max Flash Rate"
-msgstr ""
+msgstr "Fréquence de flash maximale"
 
 #: src-ui-wx/modelproperties/adapters/DmxLightBarPropertyAdapter.cpp:79
 msgid "The most flashes a second the SFX effect may ask of this bar, by its strobe or by switching cells on and off. 0 = no limit. For an audience, 3 a second or fewer is the usual advice for photosensitive epilepsy. Other effects are not held to it."
-msgstr ""
+msgstr "Nombre maximal de flashs par seconde que l'effet SFX peut demander à cette barre, par son flash ou en allumant et éteignant des cellules. 0 = aucune limite. Face à un public, on conseille en général 3 par seconde au plus, à cause de l'épilepsie photosensible. Les autres effets ne sont pas limités."
 
 #: src-ui-wx/modelproperties/adapters/DmxLightBarPropertyAdapter.cpp:82
 msgid "Dimmer Level"
@@ -15290,7 +15292,7 @@ msgstr "Utiliser le dossier du show"
 
 #: src-ui-wx/preferences/BackupSettingsPanel.cpp:56
 msgid "Automatic Backups"
-msgstr ""
+msgstr "Sauvegardes automatiques"
 
 #: src-ui-wx/preferences/BackupSettingsPanel.cpp:60
 msgid "Purge Backups"
@@ -15298,7 +15300,7 @@ msgstr "Purger les sauvegardes"
 
 #: src-ui-wx/preferences/BackupSettingsPanel.cpp:61
 msgid "Backup Location"
-msgstr ""
+msgstr "Emplacement des sauvegardes"
 
 #: src-ui-wx/preferences/BackupSettingsPanel.cpp:62
 msgid "Backup Directory"
@@ -15342,11 +15344,11 @@ msgstr "Désactiver la vérification de compatibilité des médias."
 
 #: src-ui-wx/preferences/CheckSequenceSettingsPanel.cpp:55
 msgid "Disabling check sequence checks can reduce clutter in your check sequence results but can also mask causes of issues such as incorrect pixels lighting up or slow rendering."
-msgstr ""
+msgstr "Désactiver des contrôles allège les résultats de la vérification de la séquence, mais peut aussi masquer la cause de problèmes comme de mauvais pixels allumés ou un rendu lent."
 
 #: src-ui-wx/preferences/CheckSequenceSettingsPanel.cpp:56
 msgid "Please ensure you understand what the check sequence options do before deciding to disable them on someone's advice."
-msgstr ""
+msgstr "Assurez-vous de comprendre ce que font ces options avant de les désactiver sur le conseil de quelqu'un."
 
 #: src-ui-wx/preferences/CheckSequenceSettingsPanel.cpp:59
 msgid "If you are using unicast and not using #universe:startchannel addressing then this check can be disabled."
@@ -15358,7 +15360,7 @@ msgstr "Si vous n'utilisez que des contrôleurs qui gèrent les chaînes virtuel
 
 #: src-ui-wx/preferences/CheckSequenceSettingsPanel.cpp:62
 msgid "Models and Groups"
-msgstr ""
+msgstr "Modèles et groupes"
 
 #: src-ui-wx/preferences/CheckSequenceSettingsPanel.cpp:64
 msgid "Adding models to groups from different previews can make them appear in other views with no obvious reason why they do."
@@ -15370,11 +15372,11 @@ msgstr "Des nœuds en double dans les groupes de modèles peuvent allumer des pi
 
 #: src-ui-wx/preferences/CheckSequenceSettingsPanel.cpp:68
 msgid "Large custom models with largely empty cells generate significant rendering overhead. You may want to consider shrinking the custom model dimensions if this can be done without too significantly adversely affecting appearance."
-msgstr ""
+msgstr "Les grands modèles personnalisés presque vides alourdissent beaucoup le rendu. Vous pouvez réduire leurs dimensions si leur apparence n'en souffre pas trop."
 
 #: src-ui-wx/preferences/CheckSequenceSettingsPanel.cpp:69
 msgid "Effects and Media"
-msgstr ""
+msgstr "Effets et médias"
 
 #: src-ui-wx/preferences/CheckSequenceSettingsPanel.cpp:71
 msgid "Transition times that overlap or extend beyond the duration of the effect can lead to unexpected amounts of dimming."
@@ -15522,7 +15524,7 @@ msgstr "Comparaison à l'import"
 
 #: src-ui-wx/preferences/ColorManagerSettingsPanel.cpp:139
 msgid "Theme"
-msgstr ""
+msgstr "Thème"
 
 #: src-ui-wx/preferences/ColorManagerSettingsPanel.cpp:178
 msgid "Import Theme"
@@ -15638,7 +15640,7 @@ msgstr "Espacement"
 
 #: src-ui-wx/preferences/EffectsGridSettingsPanel.cpp:86
 msgid "Editing"
-msgstr ""
+msgstr "Édition"
 
 #: src-ui-wx/preferences/EffectsGridSettingsPanel.cpp:87
 msgid "Double Click Mode"
@@ -15650,7 +15652,7 @@ msgstr "Coller en"
 
 #: src-ui-wx/preferences/EffectsGridSettingsPanel.cpp:90
 msgid "Alerts"
-msgstr ""
+msgstr "Alertes"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:100
 msgid "Exclude Videos"
@@ -15790,19 +15792,19 @@ msgstr "Toujours oui"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:202
 msgid "General"
-msgstr ""
+msgstr "Général"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:203
 msgid "Email Address"
-msgstr ""
+msgstr "Adresse e-mail"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:204
 msgid "Language (restart required)"
-msgstr ""
+msgstr "Langue (redémarrage requis)"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:205
 msgid "Use Key Bindings From"
-msgstr ""
+msgstr "Raccourcis clavier depuis"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:21
 msgctxt "preference"
@@ -15811,7 +15813,7 @@ msgstr "Toujours non"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:211 src-ui-wx/preferences/SequenceFileSettingsPanel.cpp:136
 msgid "Rendering"
-msgstr ""
+msgstr "Rendu"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:22
 msgctxt "preference"
@@ -15820,11 +15822,11 @@ msgstr "Dossier du show"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:225
 msgid "Video Decoder"
-msgstr ""
+msgstr "Décodeur vidéo"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:228
 msgid "Preview Graphics (restart required)"
-msgstr ""
+msgstr "Graphismes de l'aperçu (redémarrage requis)"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:23
 msgctxt "preference"
@@ -15833,27 +15835,27 @@ msgstr "AppData (partagé)"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:230
 msgid "Layout and Controllers"
-msgstr ""
+msgstr "Disposition et contrôleurs"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:231
 msgid "Double-click on Layout Opens"
-msgstr ""
+msgstr "Le double-clic dans la disposition ouvre"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:232
 msgid "Alias When Renaming a Model"
-msgstr ""
+msgstr "Alias lors du renommage d'un modèle"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:233
 msgid "Link Controller Upload"
-msgstr ""
+msgstr "Lier l'envoi au contrôleur"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:234
 msgid "Controller Ping Interval (seconds, 0 = off)"
-msgstr ""
+msgstr "Intervalle de ping des contrôleurs (secondes, 0 = désactivé)"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:238
 msgid "Moving Head Position Zones"
-msgstr ""
+msgstr "Zones de position des lyres"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:24
 msgctxt "preference"
@@ -15862,15 +15864,15 @@ msgstr "Visages/états/sous-modèles"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:241
 msgid "Video Export"
-msgstr ""
+msgstr "Export vidéo"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:242
 msgid "Video Codec"
-msgstr ""
+msgstr "Codec vidéo"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:243
 msgid "Bitrate (KB/s, 0 = auto)"
-msgstr ""
+msgstr "Débit (Ko/s, 0 = auto)"
 
 #: src-ui-wx/preferences/OtherSettingsPanel.cpp:244
 msgid "Packaging Sequences"
@@ -15970,7 +15972,7 @@ msgstr ""
 #: src-ui-wx/preferences/OutputSettingsPanel.cpp:115
 #, c-format
 msgid "%s (not available)"
-msgstr ""
+msgstr "%s (non disponible)"
 
 #: src-ui-wx/preferences/OutputSettingsPanel.cpp:38
 msgid "Use Frame Sync"
@@ -16038,7 +16040,7 @@ msgstr "Trames en double à supprimer"
 
 #: src-ui-wx/preferences/OutputSettingsPanel.cpp:86
 msgid "Automation API"
-msgstr ""
+msgstr "API d'automatisation"
 
 #: src-ui-wx/preferences/OutputSettingsPanel.cpp:87
 msgid "API Port"
@@ -16054,7 +16056,7 @@ msgstr "Approbation des modifications par l'API"
 
 #: src-ui-wx/preferences/RandomEffectsSettingsPanel.cpp:50
 msgid "Effects Used by Generate Random"
-msgstr ""
+msgstr "Effets utilisés par la génération aléatoire"
 
 #: src-ui-wx/preferences/SequenceFileSettingsPanel.cpp:100
 msgid "3 GB"
@@ -16090,7 +16092,7 @@ msgstr "Choisit les modèles qui rempliront la vue principale à la création d'
 
 #: src-ui-wx/preferences/SequenceFileSettingsPanel.cpp:130
 msgid "Saving"
-msgstr ""
+msgstr "Enregistrement"
 
 #: src-ui-wx/preferences/SequenceFileSettingsPanel.cpp:131
 msgid "Auto Save Interval"
@@ -16110,7 +16112,7 @@ msgstr "Cache de rendu"
 
 #: src-ui-wx/preferences/SequenceFileSettingsPanel.cpp:139
 msgid "Maximum Render Cache Size"
-msgstr ""
+msgstr "Taille maximale du cache de rendu"
 
 #: src-ui-wx/preferences/SequenceFileSettingsPanel.cpp:140
 msgid "Render Cache Directory"
@@ -16118,15 +16120,15 @@ msgstr "Dossier du cache de rendu"
 
 #: src-ui-wx/preferences/SequenceFileSettingsPanel.cpp:141
 msgid "New Sequences"
-msgstr ""
+msgstr "Nouvelles séquences"
 
 #: src-ui-wx/preferences/SequenceFileSettingsPanel.cpp:142
 msgid "Default Model Blending"
-msgstr ""
+msgstr "Fusion des modèles par défaut"
 
 #: src-ui-wx/preferences/SequenceFileSettingsPanel.cpp:143
 msgid "Default View"
-msgstr ""
+msgstr "Vue par défaut"
 
 #: src-ui-wx/preferences/SequenceFileSettingsPanel.cpp:144
 msgid "Media/Resource Directories"
@@ -16255,7 +16257,7 @@ msgstr ""
 
 #: src-ui-wx/preferences/ServicesPanel.cpp:120
 msgid "AI Services"
-msgstr ""
+msgstr "Services d'IA"
 
 #: src-ui-wx/preferences/ServicesPanel.cpp:123
 msgid "Select Service"
@@ -16298,7 +16300,7 @@ msgstr "Descendre"
 
 #: src-ui-wx/preferences/ToolbarsSettingsPanel.cpp:72
 msgid "Choose which effects appear in the toolbar, and their order."
-msgstr ""
+msgstr "Choisissez les effets affichés dans la barre d'outils, et leur ordre."
 
 #: src-ui-wx/preferences/ViewSettingsPanel.cpp:100
 msgid "Fusion 360"
@@ -16314,6 +16316,13 @@ msgid ""
 "Fusion 360: middle drag pans; Shift+middle orbits; Ctrl+Shift+middle zooms.\n"
 "Except in xLights, a left click only selects."
 msgstr ""
+"Boutons de la souris pour tourner, déplacer et zoomer la disposition 3D et les aperçus 3D. La molette zoome dans tous les styles.\n"
+"xLights : glisser gauche pour tourner, glisser milieu pour déplacer.\n"
+"CAO : glisser milieu pour déplacer ; milieu+gauche ou Maj+glisser droit pour tourner ; Ctrl+glisser droit pour déplacer ; Ctrl+Maj+glisser droit pour zoomer.\n"
+"Blender : glisser milieu pour tourner ; Maj+milieu pour déplacer ; Ctrl+milieu pour zoomer.\n"
+"SketchUp : glisser milieu pour tourner ; Maj+milieu pour déplacer.\n"
+"Fusion 360 : glisser milieu pour déplacer ; Maj+milieu pour tourner ; Ctrl+Maj+milieu pour zoomer.\n"
+"Sauf dans le style xLights, un clic gauche sélectionne seulement."
 
 #: src-ui-wx/preferences/ViewSettingsPanel.cpp:109
 msgid "Effect Icon Size"
@@ -16341,7 +16350,7 @@ msgstr "Taille de la croix du centre de groupe"
 
 #: src-ui-wx/preferences/ViewSettingsPanel.cpp:121
 msgid "3D Navigation Style"
-msgstr ""
+msgstr "Style de navigation 3D"
 
 #: src-ui-wx/preferences/ViewSettingsPanel.cpp:17
 msgctxt "preference"
@@ -16422,7 +16431,7 @@ msgstr "Règle la taille de la croix de centrage des groupes"
 
 #: src-ui-wx/preferences/ViewSettingsPanel.cpp:97
 msgid "CAD (FreeCAD style)"
-msgstr ""
+msgstr "CAO (style FreeCAD)"
 
 #: src-ui-wx/preferences/ViewSettingsPanel.cpp:98
 msgid "Blender"
@@ -17394,15 +17403,15 @@ msgstr "Délier"
 
 #: src-ui-wx/sequencer/LyricLanguageMenu.h:24
 msgid "French"
-msgstr ""
+msgstr "Français"
 
 #: src-ui-wx/sequencer/LyricLanguageMenu.h:42
 msgid "Automatic"
-msgstr ""
+msgstr "Automatique"
 
 #: src-ui-wx/sequencer/LyricLanguageMenu.h:43
 msgid "English"
-msgstr ""
+msgstr "Anglais"
 
 #: src-ui-wx/sequencer/LyricUserDictDialog.cpp:114
 msgid "Edit User Lyric Dictionary"
@@ -17475,12 +17484,12 @@ msgstr "Filtrer les éléments..."
 #: src-ui-wx/sequencer/MainSequencer.cpp:423
 #, c-format
 msgid "Time: %d:%02d.%03d"
-msgstr ""
+msgstr "Temps : %d:%02d.%03d"
 
 #: src-ui-wx/sequencer/MainSequencer.cpp:426
 #, c-format
 msgid "Time: %d.%03ds"
-msgstr ""
+msgstr "Temps : %d.%03ds"
 
 #: src-ui-wx/sequencer/MainSequencer.cpp:819 src-ui-wx/sequencer/MainSequencer.cpp:824
 #, c-format
@@ -18927,7 +18936,7 @@ msgstr "Séparation des pistes"
 
 #: src-ui-wx/sequencer/tabSequencer.cpp:150
 msgid "Creating effect panels..."
-msgstr ""
+msgstr "Création des panneaux d'effets..."
 
 #: src-ui-wx/sequencer/tabSequencer.cpp:223
 msgid "Search Panel"
@@ -19394,7 +19403,7 @@ msgstr "Filtrer par nom..."
 
 #: src-ui-wx/setup/PixelTestDialog.cpp:1532
 msgid "Node numbers"
-msgstr ""
+msgstr "Numéros de nœud"
 
 #: src-ui-wx/setup/PixelTestDialog.cpp:2603
 msgid "Select Many"
@@ -20562,11 +20571,11 @@ msgstr "Aid&e"
 
 #: src-ui-wx/xLightsMain.cpp:1827
 msgid "Setting up the Sequencer tab..."
-msgstr ""
+msgstr "Préparation de l'onglet Séquenceur..."
 
 #: src-ui-wx/xLightsMain.cpp:1833
 msgid "Setting up the Layout tab..."
-msgstr ""
+msgstr "Préparation de l'onglet Disposition..."
 
 #: src-ui-wx/xLightsMain.cpp:1836
 msgid "Click to change the show folder. Shift+click to open it in the file manager."
