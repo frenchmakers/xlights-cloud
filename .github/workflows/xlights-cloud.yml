@@ -275,6 +275,10 @@ jobs:
         shell: bash
         run: git apply --binary --whitespace=nowarn "$RUNNER_TEMP/release.patch" && git status --short | tail -5
 
+      # The other lyric languages, from frenchmakers/xlights-lyric-dictionaries.
+      - name: Add the lyric dictionaries
+        run: python ci_scripts/fetch_lyric_dictionaries.py
+
       - name: Setup msbuild
         uses: microsoft/setup-msbuild@v3
 
@@ -470,6 +474,10 @@ jobs:
 
       - name: Apply xLights Cloud
         run: git apply --binary --whitespace=nowarn "$RUNNER_TEMP/release.patch" && git status --short | tail -5
+
+      # The other lyric languages, from frenchmakers/xlights-lyric-dictionaries.
+      - name: Add the lyric dictionaries
+        run: python3 ci_scripts/fetch_lyric_dictionaries.py
 
       - name: Build the AppImage
         run: |

@@ -30,6 +30,7 @@ LOCALE="$ROOT/usr/share/xLights/locale/fr"
 check "French xLights catalog: usr/share/xLights/locale/fr/xlights.mo" "[ -s '$LOCALE/xlights.mo' ]"
 check "French wxWidgets catalog: usr/share/xLights/locale/fr/wxstd.mo" "[ -s '$LOCALE/wxstd.mo' ]"
 check "effect metadata next to it (same resources folder)" "[ -d '$ROOT/usr/share/xLights/effectmetadata' ]"
+check "French lyric dictionary and its mouth shapes" "[ -s '$ROOT/usr/share/xLights/dictionaries/french_dictionary' ] && [ -s '$ROOT/usr/share/xLights/dictionaries/french_phoneme_mapping' ]"
 check "libcurl bundled" "ls '$ROOT'/usr/lib/libcurl.so* > /dev/null 2>&1"
 missing=$(LD_LIBRARY_PATH="$ROOT/usr/lib" ldd "$ROOT/usr/bin/xLights" | grep "not found" || true)
 check "every library of usr/bin/xLights resolves${missing:+ (missing: $missing)}" "[ -z \"\$missing\" ]"
