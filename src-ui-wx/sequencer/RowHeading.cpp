@@ -34,6 +34,8 @@
 #include "media/TempoDetector.h"
 #include "media/ChordDetector.h"
 #include "xLightsMain.h"
+#include "effects/EffectManager.h"
+#include "effects/RenderableEffect.h"
 #include "xLightsApp.h"
 #include "sequencer/NewTimingDialog.h"
 #include "sequencer/VAMPPluginDialog.h"
@@ -45,6 +47,7 @@
 #include "shared/utils/wxUtilities.h"
 #include "sequencer/LyricsDialog.h"
 #include "LRCLIBSearchDialog.h"
+#include "LyricLanguageMenu.h"
 #include "lyrics/LyricBreakdown.h"
 #include "TimeLine.h"
 
@@ -829,7 +832,14 @@ void RowHeading::rightClick( wxMouseEvent& event)
                     if (te->GetSubType() == "") {
                         mnuLayer.Append(ID_ROW_MNU_BREAKDOWN_TIMING_PHRASES, _("Breakdown Phrases"));
                         if (element->GetEffectLayerCount() > 1) {
-                            mnuLayer.Append(ID_ROW_MNU_BREAKDOWN_TIMING_WORDS, _("Breakdown Words"));
+                            mBreakdownLanguage = LYRIC_LANGUAGE_AUTO;
+                            AppendLyricBreakdown(mnuLayer, ID_ROW_MNU_BREAKDOWN_TIMING_WORDS, _("Breakdown Words"),
+                                                 xLightsApp::GetFrame()->GetLyricLanguages(),
+                                                 [this](const std::string& language) {
+                                                     mBreakdownLanguage = language;
+                                                     wxCommandEvent pick(wxEVT_MENU, ID_ROW_MNU_BREAKDOWN_TIMING_WORDS);
+                                                     OnLayerPopup(pick);
+                                                 });
                         }
                         if (element->GetEffectLayerCount() == 2) {
                             mnuLayer.Append(ID_ROW_MNU_REMOVE_TIMING_WORDS, _("Remove Words"));
@@ -933,7 +943,7 @@ static void ImportLyrics(SequenceElements* seqElements, TimingElement* element, 
             wxString wxLine = dlgLyrics->TextCtrlLyrics->GetLineText(i).Trim(true).Trim(false);
             // Handle common unicode characters before falling back to ascii
             wxLine.Replace(wxT("\u2019"),"'",true);
-            wxLine.Replace(wxT("\u0218"),"'",true);
+            wxLine.Replace(wxT("\u2018"),"'",true);
             wxLine.Replace(wxT("\u201c"),'"',true);
             wxLine.Replace(wxT("\u201d"),'"',true);
             wxLine.Replace(wxT("\""),"",true); // strip out double quotes
@@ -2366,8 +2376,24 @@ void RowHeading::OnLayerPopup(wxCommandEvent& event)
                     }
 
                     if (el != nullptr) {
+                        xLightsFrame* frame = xLightsApp::GetFrame();
+                        int lastEnd = -1;
                         for (const auto& ef : el->GetAllEffects()) {
-                            exec.AddEffect(tl, "", "", "", ef->GetStartTimeMS(), ef->GetEndTimeMS(), EFFECT_NOT_SELECTED, false);
+                            // One mark the length of the effect, or the marks the effect asks for (an SFX effect's cues).
+                            std::vector<std::pair<int, int>> marks;
+                            RenderableEffect* fx = frame->GetEffectManager().GetEffect(ef->GetEffectName());
+                            if (fx != nullptr) {
+                                marks = fx->GetTimingCues(ef, frame->GetModel(element->GetFullName()), xml_file->GetMedia(), mSequenceElements->GetFrameMS());
+                            }
+                            if (marks.empty()) {
+                                marks.emplace_back(ef->GetStartTimeMS(), ef->GetEndTimeMS());
+                            }
+                            for (const auto& [start, end] : marks) {
+                                if (start >= lastEnd) {
+                                    exec.AddEffect(tl, "", "", "", start, end, EFFECT_NOT_SELECTED, false);
+                                    lastEnd = end;
+                                }
+                            }
                         }
                     }
 
@@ -2587,11 +2613,12 @@ void RowHeading::BreakdownTimingWords(TimingElement* element)
     EffectLayer* word_layer = element->GetEffectLayer(1);
     EffectLayer* phoneme_layer = mSequenceElements->GetCommandExecutor().InsertLayer(element, (int)element->GetEffectLayerCount());
     xLightsFrame* xframe = xLightsApp::GetFrame();
-    xframe->LoadPhonemeDictionaries();
+    xframe->LoadPhonemeDictionaries(true, mBreakdownLanguage);
+    const LyricTrackLanguage language(xframe->dictionary, element, mBreakdownLanguage);
     for (int i = 0; i < word_layer->GetEffectCount(); i++) {
         Effect* effect = word_layer->GetEffect(i);
         std::string word = effect->GetEffectName();
-        BreakdownWord(phoneme_layer, effect->GetStartTimeMS(), effect->GetEndTimeMS(), word, mSequenceElements->GetFrequency(), xframe->dictionary, mSequenceElements->get_undo_mgr());
+        BreakdownWord(phoneme_layer, effect->GetStartTimeMS(), effect->GetEndTimeMS(), word, mSequenceElements->GetFrequency(), xframe->dictionary, mSequenceElements->get_undo_mgr(), language.At(effect->GetStartTimeMS()));
     }
     wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
     wxPostEvent(GetParent(), eventRowHeaderChanged);

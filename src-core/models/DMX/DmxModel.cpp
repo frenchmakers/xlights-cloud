@@ -30,6 +30,8 @@
 #include "DmxGoboAbility.h"
 #include "DmxGoboImages.h"
 #include "DmxPrismAbility.h"
+#include "Mesh.h"
+#include "../SubModel.h"
 #include "../ModelScreenLocation.h"
 #include "../../graphics/IModelPreview.h"
 #include "../ModelManager.h"
@@ -61,11 +63,13 @@ void DmxModel::InitRenderBufferNodes(const std::string& type, const std::string&
     BufferHi = 1;
     BufferWi = GetNodeCount();
 
+    // newNodes may already hold other models' nodes (a group's).
+    const size_t first = newNodes.size();
     for (int cur = 0; cur < BufferWi; cur++) {
         newNodes.push_back(NodeBaseClassPtr(Nodes[cur]->clone()));
-        for (size_t c = 0; c < newNodes[cur]->Coords.size(); c++) {
-            newNodes[cur]->Coords[c].bufX = cur;
-            newNodes[cur]->Coords[c].bufY = 0;
+        for (auto& c : newNodes[first + cur]->Coords) {
+            c.bufX = cur;
+            c.bufY = 0;
         }
     }
 }
@@ -109,6 +113,55 @@ NodeBaseClass* DmxModel::CreateSubModelNode(size_t idx) const
 {
     const auto kind = idx < _subModelKinds.size() ? _subModelKinds[idx] : DmxChannelNode::Kind::Level;
     return new DmxChannelNode(*Nodes[idx], kind);
+}
+
+std::vector<Model::DefaultSubModel> DmxModel::PartSubModels(const std::vector<SubModelPart>& parts)
+{
+    std::vector<DefaultSubModel> res;
+    for (const auto& part : parts) {
+        if (part.channels.empty()) {
+            continue;
+        }
+        DefaultSubModel d{ part.name, {}, STACKED_STRANDS };
+        for (int ch : part.channels) {
+            d.lines.push_back(std::to_string(ch));
+        }
+        res.push_back(std::move(d));
+    }
+    return res;
+}
+
+std::list<std::string> DmxModel::CheckPartSubModels(const std::vector<SubModelPart>& parts) const
+{
+    std::list<std::string> res;
+    auto has = [](const SubModelPart& p, int ch) { return std::find(p.channels.begin(), p.channels.end(), ch) != p.channels.end(); };
+    for (const auto& part : parts) {
+        const auto* sm = dynamic_cast<const SubModel*>(GetSubModel(part.name));
+        if (sm == nullptr) {
+            continue;
+        }
+        bool own = part.channels.empty();
+        bool stray = false;
+        for (const auto& [node, idx] : sm->GetNodeIndexMap()) {
+            const int ch = node + 1;
+            if (has(part, ch)) {
+                own = true;
+                continue;
+            }
+            const auto other = std::find_if(parts.begin(), parts.end(), [&](const SubModelPart& p) { return has(p, ch); });
+            if (other != parts.end()) {
+                res.push_back(fmt::format("    WARN: Model '{}' submodel '{}' holds channel {}, which belongs to {}. Fix or delete the submodel after changing the channels.",
+                                          GetName(), sm->GetName(), ch, other->name));
+                stray = true;
+                break;
+            }
+        }
+        if (!own && !stray) {
+            res.push_back(fmt::format("    WARN: Model '{}' submodel '{}' holds none of the channels of {}. Fix or delete the submodel after changing the channels.",
+                                      GetName(), sm->GetName(), part.name));
+        }
+    }
+    return res;
 }
 
 void DmxModel::InitModel()
@@ -157,6 +210,14 @@ void DmxModel::GetPreviewExtent(std::vector<glm::vec3>& points) const
             }
         }
     }
+    std::vector<glm::vec3> corners;
+    for (const Mesh* m : GetMeshes()) {
+        m->AppendCorners(corners);
+    }
+    const glm::mat4 place = GetMeshPlacement();
+    for (const glm::vec3& p : corners) {
+        local.emplace_back(place * glm::vec4(p, 1.0f));
+    }
     AppendPreviewReach(local);
     for (const glm::vec3& p : local) {
         float x = p.x;
@@ -165,6 +226,12 @@ void DmxModel::GetPreviewExtent(std::vector<glm::vec3>& points) const
         loc.TranslatePoint(x, y, z);
         points.emplace_back(x, y, z);
     }
+}
+
+bool DmxModel::IsWaitingForFiles() const
+{
+    const auto meshes = GetMeshes();
+    return std::any_of(meshes.begin(), meshes.end(), [](const Mesh* m) { return m->IsWaitingForFile(); });
 }
 
 bool DmxModel::GetPartMotion(const std::string& part, bool is_3d, const std::string& preview, glm::mat4& motion) const

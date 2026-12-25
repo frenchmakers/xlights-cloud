@@ -2,28 +2,28 @@
 
 _Generated from code on 2026-07-31. Status: ✅ parity | 🟡 partial | ❌ missing on iPad | 🚫 infeasible/restricted on iPad (reason required) | 🔵 iPad-only._
 
-**Authoritative effect set:** the 56 entries of `EffectManager::RGB_EFFECTS_e`
-(`src-core/effects/EffectManager.h:24-80`, `eff_OFF` … `eff_WAVE`, terminated by
-`eff_LASTEFFECT`), instantiated in `EffectManager.cpp:182-239`. The 58 `*Effect.cpp`
+**Authoritative effect set:** the 57 entries of `EffectManager::RGB_EFFECTS_e`
+(`src-core/effects/EffectManager.h:24-81`, `eff_OFF` … `eff_WAVE`, terminated by
+`eff_LASTEFFECT`), instantiated in `EffectManager.cpp:183-242`. The 59 `*Effect.cpp`
 files in `src-core/effects/` include two non-catalog entries (`RenderableEffect.cpp`
 base class, `SPIRVShaderEffect.cpp` shader backend), so the file count overshoots the
 registered set by two.
 
 **Structural headline:** effect settings panels are driven from **one shared JSON
-schema on both platforms**. `resources/effectmetadata/<Effect>.json` (56 files, one
+schema on both platforms**. `resources/effectmetadata/<Effect>.json` (57 files, one
 per registered effect, plus `shared/{Color,Buffer,Blending}.json` and `_schema.json`)
 is consumed by desktop's `JsonEffectPanel` (`src-ui-wx/effectpanels/JsonEffectPanel.cpp:99`
 `BuildFromJson`) and by iPad's `EffectMetadataPanel` /
 `EffectPropertyView` (`src-iPad/App/EffectSettingsView.swift:563`,
-`src-iPad/App/EffectPropertyView.swift:126`). 55 of 56 desktop panels register through
-that engine (`EffectPanelManager.cpp:104-161`); only Moving Head still uses a
+`src-iPad/App/EffectPropertyView.swift:126`). 56 of 57 desktop panels register through
+that engine (`EffectPanelManager.cpp:104-162`); only Moving Head still uses a
 hand-built wx panel (`EffectPanelManager.cpp:132`). Consequently the per-effect
 parity picture is unusually strong — the interesting gaps are in the desktop
 *subclass* hooks layered on top of the JSON engine, and in three assist/browser
 surfaces.
 
 **Every JSON `custom` row has an iPad implementation.** Cross-checking all 48
-`controlType: "custom"` property ids declared across the 56 effect JSONs plus the
+`controlType: "custom"` property ids declared across the 57 effect JSONs plus the
 three shared panels against the dispatcher at
 `src-iPad/App/EffectPropertyView.swift:164-283` yields zero unhandled ids — no effect
 falls through to the read-only `customPlaceholder` (`EffectPropertyView.swift:482`).
@@ -90,6 +90,7 @@ falls through to the read-only `customPlaceholder` (`EffectPropertyView.swift:48
 | 54 | VU Meter | ✅ — `GetFrameData` (`VUMeterEffect.cpp:1135`), outside the iOS gate | ✅ `VUMeter.json` (16 props); `dynamicOptions: audioTracks` → alt/stem tracks, resolved via `altTrackCount`/`altTrackDisplayName` (`SequencerViewModel.swift:3546-3554`) | `RegisterJsonSubclass<VUMeterPanel>` (`:159`); `SetPanelStatus` (`VUMeterPanel.h:28-29`) | — | Alt-track (stem) *production* is an audio-tools concern (theme 03); the effect-side selector is at parity. |
 | 55 | Warp | ✅ | ✅ `Warp.json` (7) | `RegisterJsonSubclass<WarpPanel>` (`:160`) — `ValidateWindow` only | ISPC + Metal (`:200`) + Vulkan | |
 | 56 | Wave | ✅ | ✅ `Wave.json` (9) | `RegisterJsonSubclass<WavePanel>` (`:161`) — `ValidateWindow` only | ISPC + Metal (`:224`) + Vulkan | |
+| 57 | SFX | ✅ `SFXEffect.cpp`; no platform gate. Pattern engine `SfxPattern.cpp`; the heads come from the models (`Model::GetSfxHeadCount` / `GetSfxHeadInfo` / `WriteSfxHead`: `DmxEmitter.cpp`, servos and cylinders in `ServoMotion.cpp`, light bar cells in `DmxLightBar.cpp`, and a skull as one head in `DmxSkull.cpp`) | ✅ `SFX.json` (39 props; `dynamicOptions: timingTracks`; the Shape curve is an ordinary value-curve slider) | `RegisterJson` (`:162`) | — | Listed last so the rows above keep their numbers (enum order puts it after Servo). Runs on fountain / flame / cold spark / CO2 / smoke / snow / bubble models and groups of them; the render engine gives it a raw-channel buffer on both platforms (`RenderEngine.cpp` `initialize`, `Model::SFX_CHANNELS_BUFFER_STYLE`), so nothing is forced at drop time and there is no desktop-only step. The grid bar (first head's level in its light colour, `SFXEffect::DrawEffectBackground`) is drawn from the shared display list on both platforms. The Notes and Strongest Note audio drives count only the notes where the spectrum peaks (`sfx::SpectrumPeaks` `SfxPattern.cpp`), so a tone between analysis bins lights the same head at the 48 kHz Apple and 44.1 kHz Windows/Linux analysis rates; shared core, auto-applied on both. Level Heads Together (`sfx::OrderPlaces` `SfxPattern.cpp`) gives heads that line up across the Order one shared turn; a metadata checkbox, so it shows on both. Turns By (`TurnUnits` `SFXEffect.cpp`) gives each model, or each member of the group, one turn instead of each head; a metadata choice, so it shows on both. |
 
 **Acceleration summary.** 23 effects have a GPU compute variant, and the Metal and
 Vulkan factories cover an **identical** effect set (Bars, Butterfly, Candle, Circles,
@@ -112,9 +113,9 @@ is no iPad allow-list or per-effect suppression anywhere in the palette path.
 
 | # | Feature | Desktop evidence | iPad status | iPad evidence / gap |
 |---|---|---|---|---|
-| 1 | JSON-driven panel engine | `JsonEffectPanel::BuildFromJson` (`JsonEffectPanel.cpp:99`); 55/56 effects registered through it (`EffectPanelManager.cpp:83-95,104-161`) | ✅ | Same `resources/effectmetadata/*.json` parsed into `EffectMetadata` (`src-iPad/Metadata/EffectMetadata.swift:34-132`) and laid out by `EffectMetadataPanel` (`EffectSettingsView.swift:563-646`). iPad's `layoutItems` explicitly reproduces desktop's "insert group at its first member's index" ordering (`EffectSettingsView.swift:568`). Desktop skips unchanged effect-supplied choice lists and freezes the wx control during rebuilds (`JsonEffectPanel.cpp:1975`). iPad derives picker options from an array (`EffectPropertyView.swift:377`). |
+| 1 | JSON-driven panel engine | `JsonEffectPanel::BuildFromJson` (`JsonEffectPanel.cpp:99`); 56/57 effects registered through it (`EffectPanelManager.cpp:83-95,104-162`) | ✅ | Same `resources/effectmetadata/*.json` parsed into `EffectMetadata` (`src-iPad/Metadata/EffectMetadata.swift:34-132`) and laid out by `EffectMetadataPanel` (`EffectSettingsView.swift:563-646`). iPad's `layoutItems` explicitly reproduces desktop's "insert group at its first member's index" ordering (`EffectSettingsView.swift:568`). Desktop skips unchanged effect-supplied choice lists and freezes the wx control during rebuilds (`JsonEffectPanel.cpp:1975`). iPad derives picker options from an array (`EffectPropertyView.swift:377`). |
 | 2 | Panel subclass hooks (`SetDefaultParameters` on new effect) | 7 panels override it to seed model/sequence-derived defaults: Faces (`FacesPanel.cpp:154`), State (`StatePanel.cpp:114`), DMX (`DMXPanel.cpp:171`), Servo (`ServoPanel.cpp:337`), Shader (`ShaderPanel.cpp:506`), Video (`VideoPanel.cpp:120`), Pictures (`PicturesPanel.cpp:306`). Invoked from `EffectsPanel::SetDefaultEffectValues` (`EffectsPanel.cpp:127`) | ✅ | Fixed 2026-08-06 — `-[XLSequenceDocument seedSettingsForEffect:onRow:]` supplies the list-derived defaults at creation (State: the model's first state, putting the row in state mode; Faces: phoneme source with "AI", desktop's effective default — desktop also preselects a lyric track but its radio stays on phoneme, and seeding the track here would instead flip the iPad row into timing-track mode). `seedsForNewEffect` applies it whenever the new effect wouldn't otherwise inherit settings from a same-type selection. Previously: `addEffectToRow:` takes whatever settings string the caller passes and calls `EffectLayer::AddEffect` directly (`XLSequenceDocument.mm:12102-12115`); `seedsForNewEffect` returns `settings: ""` whenever the new effect's type differs from the current selection (`SequencerViewModel.swift:7085-7096`). Static defaults still resolve at display/render time from the JSON `default`, so **only the list-derived selections are lost** — Faces' first lyric track and State's state[0]/track[0]. |
-| 3 | `custom` control-type rows | `JsonEffectPanel::CreateCustomControl` overridden by 13 panel subclasses | ✅ | All 48 custom ids across the 56 effect JSONs + 3 shared JSONs are dispatched (`EffectPropertyView.swift:164-283`); zero fall through to `customPlaceholder` (`:482`). Verified by diffing the JSON id set against the Swift `case` labels. |
+| 3 | `custom` control-type rows | `JsonEffectPanel::CreateCustomControl` overridden by 13 panel subclasses | ✅ | All 48 custom ids across the 57 effect JSONs + 3 shared JSONs are dispatched (`EffectPropertyView.swift:164-283`); zero fall through to `customPlaceholder` (`:482`). Verified by diffing the JSON id set against the Swift `case` labels. |
 | 4 | Visibility rules (`show`/`hide`) | `JsonEffectPanel.cpp:1685-1705` (parse), `:1736-1769` (evaluate) | ✅ | `isPropertyVisible` (`EffectSettingsView.swift:728-744`) with the same show/hide semantics. |
 | 5 | Enable/disable rules (grey out, stay visible) | `JsonEffectPanel.cpp` `setEnabled` path in `ApplyVisibilityRules` | ✅ | `isPropertyEnabledByRules` (`EffectSettingsView.swift:753-767`) feeds `ruleDisabled` → `effectiveDisabled` on every control branch (`EffectPropertyView.swift:79`). |
 | 6 | Compound conditions (`allOf`, `any`, `oneOf`, `notOneOf`, `greaterThan`, `startsWith`) | `JsonEffectPanel.cpp:1744-1769` | ✅ | `evaluateCondition` recurses through all six forms (`EffectSettingsView.swift:791-835`). |
@@ -124,7 +125,7 @@ is no iPad allow-list or per-effect suppression anywhere in the palette path.
 | 10 | Group types: `tabs`, `section`, `xyCenter` | `JsonEffectPanel.cpp:134-152` (tabs/section), `:146,176,315` (xyCenter) | ✅ | `groupView` handles all three (`EffectSettingsView.swift:654-702`) → `NotebookTabsView`, inline section, `XYCenterPadView`. iPad additionally derives an xyCenter pad's heading from the enclosing tab label so Pictures' Start/End Position pads aren't both titled "Position" (`EffectSettingsView.swift:711-721`). |
 | 11 | Control types: slider, checkbox/togglebutton, choice/combobox, spin, text, filepicker, fontpicker, point2d | `JsonEffectPanel::BuildPropertyRow` | ✅ | All eight dispatched (`EffectPropertyView.swift:126-155`); `FilepickerPropertyView`, `FontpickerPropertyView`, `Point2DPropertyView` are dedicated views. File pickers save under `E_FILEPICKERCTRL_` like the desktop (`EffectMetadata.swift` `controlTypePrefix`; earlier builds used `E_FILEPICKER_`, which Glediator/VU Meter `loadFiles` now migrate on load). |
 | 12 | Typed numeric entry alongside sliders/steppers | wx sliders pair with a text control | ✅ | `EditableNumberField` on both slider (`EffectPropertyView.swift:330`) and spin (`:438`) rows, clamped to `[min,max]` — needed for ranges like `FreezeEffectAtFrame` (default 999999). |
-| 13 | Per-control right-click → bulk edit across selection | `BulkEditControls.cpp:367-516` — `wxEVT_RIGHT_DOWN` on slider, font picker, colour picker, value-curve button, button, text ctrl, file picker (Filename/Path/Show Folder variants), spin, combobox, choice, checkbox (Checked/Unchecked submenu) | ✅ | `propertyContextMenu` (`PropertyContextMenu.swift:102-135`) — "Apply to N Other Selected", plus the checkbox Checked/Unchecked pair and the file-picker "Apply Filename Only" variant, matching desktop's split. Attached to every control branch. 2026-12-14 desktop fixes: (a) a typed slider value is now stored as the panel formats it from the clamped slider (`1.50`, not `1.5`) via `FormatSliderValueForText` in `BulkEditSlider::OnSliderPopup` (`BulkEditControls.cpp`), so bulk-edited effects stop getting their own `EffectDB` entries; (b) `BulkEditChoice` now asks the panel's `BulkEditApplySetting` first, and `StatePanel`/`FacesPanel` use it with `BulkEditSetExclusiveSetting` to set one source key and remove the other (State/TimingTrack, Phoneme/TimingTrack); a State Definition bulk edit resets a state missing from the new definition to `<ALL>` the way `StatePanel::PopulateStates` does. iPad: the custom source rows (`StateStateSourceRowView`, `FacesMouthMovementsRowView`) have no per-control "Apply to Other" (custom rows are not wrapped in `propertyContextMenu`), so the iPad side of (b) was in Update All (#35); iPad has no typed-slider equivalent of (a). (c) Desktop-only: right-click Bulk Edit on the State panel's State / Timing Track radios and the Faces panel's Phoneme / Timing Track radios (shared `ShowExclusiveSourceBulkEditMenu`, `BulkEditControls.cpp`) switches every selected State / Faces effect to that source using the dropdown's current value; iPad gets the same result from Update All (#35) with the anchor in the wanted mode, so no iPad change. |
+| 13 | Per-control right-click → bulk edit across selection | `BulkEditControls.cpp:367-516` — `wxEVT_RIGHT_DOWN` on slider, font picker, colour picker, value-curve button, button, text ctrl, file picker (Filename/Path/Show Folder variants), spin, combobox, choice, checkbox (Checked/Unchecked submenu) | 🟡 | `propertyContextMenu` (`PropertyContextMenu.swift:102-135`) — "Apply to N Other Selected", plus the checkbox Checked/Unchecked pair and the file-picker "Apply Filename Only" variant, matching desktop's split. Attached to every control branch. 2026-12-14 desktop fixes: (a) a typed slider value is now stored as the panel formats it from the clamped slider (`1.50`, not `1.5`) via `FormatSliderValueForText` in `BulkEditSlider::OnSliderPopup` (`BulkEditControls.cpp`), so bulk-edited effects stop getting their own `EffectDB` entries; (b) `BulkEditChoice` now asks the panel's `BulkEditApplySetting` first, and `StatePanel`/`FacesPanel` use it with `BulkEditSetExclusiveSetting` to set one source key and remove the other (State/TimingTrack, Phoneme/TimingTrack); a State Definition bulk edit resets a state missing from the new definition to `<ALL>` the way `StatePanel::PopulateStates` does. iPad: the custom source rows (`StateStateSourceRowView`, `FacesMouthMovementsRowView`) have no per-control "Apply to Other" (custom rows are not wrapped in `propertyContextMenu`), so the iPad side of (b) was in Update All (#35); iPad has no typed-slider equivalent of (a). (c) Desktop-only: right-click Bulk Edit on the State panel's State / Timing Track radios and the Faces panel's Phoneme / Timing Track radios (shared `ShowExclusiveSourceBulkEditMenu`, `BulkEditControls.cpp`) switches every selected State / Faces effect to that source using the dropdown's current value; iPad gets the same result from Update All (#35) with the anchor in the wanted mode, so no iPad change. (d) Desktop-only: after a bulk edit the panel reloads from its effect (`xLightsFrame::RefreshPanelsAfterBulkEdit`), so dependent controls enable/disable right away; SwiftUI derives them from the settings, so there is nothing to match on iPad. (e) **iPad gap:** for choices that force other settings the desktop now writes those to every selected effect too (`BulkEditApplySetting` in `RipplePanel`, `WarpPanel`, `SnowflakesPanel`, `WavePanel`, `StatePanel` and `BufferPanel`: e.g. Ripple Object SVG moves Draw Style off Old, Buffer Style sets the group's default camera). iPad's `applyValueToAllSelected` (`SequencerViewModel.swift:5102`) writes only the one key, so the other effects keep the old companion setting. |
 | 14 | Per-control "Copy Value" / "Paste Value" | Absent — grepped `src-ui-wx/` for `Copy Value`/`Paste Value`: no hits | 🔵 | iPad-only (`PropertyContextMenu.swift:54-82`), including value-curve copy/paste (`:157-176`). |
 | 15 | Per-control "Reset to Default" | Absent from the desktop bulk-edit menus (`BulkEditControls.cpp:374-516` offers only Bulk Edit variants) | 🔵 | iPad-only (`PropertyContextMenu.swift:86-91`). |
 | 16 | Effect-level "Reset to Defaults" | User entry point is the **grid** layer context menu "Reset Effect" (`EffectsGrid.cpp:556` `ID_GRID_MNU_RESETEFFECT` → `:1123` → `ResetEffect()`); the panel-side seeding it drives is `xLightsFrame::ResetPanelDefaultSettings` (`tabSequencer.cpp:3210-3220`) → `EffectsPanel::SetDefaultEffectValues` (`EffectsPanel.cpp:127`). The same seeding also fires implicitly on every effect-type change (`tabSequencer.cpp:1273`, `:1283`, `:2939`) | ✅ | Inspector overflow menu → `resetSelectedEffectToDefaults()` (`EffectSettingsView.swift:110`). The grid-menu twin is [02-sequencer-grid.md](02-sequencer-grid.md) #81; this row is the panel-side view of the same operation. |
@@ -225,16 +226,76 @@ theme):
   bounded only the indices walked, so an image centred lower down still wrote past the
   end. The iPad links the same kernel, so no iPad-side work; no row status changes.
 
+- **2026-12-20, shared/auto-applied (`macOS/src-apple-core/media/AVFoundationVideoBridge.mm`,
+  #7682, xLights-macOS#11).** Video fetched compressed samples one per request, because the
+  request's direction defaulted to None; it now gets batches of up to 32. Output is
+  unchanged. The bridge is shared with macOS, but the gain is on the iPad, where each
+  request is slow; no row status changes.
+
+- **2026-12-22, shared/auto-applied (same file).** An unreadable video sample no longer ends
+  the decode: it is retried, then skipped to the next safe sync sample, so the reader doesn't
+  report a false end of stream. Both apps link the bridge; no row status changes.
+
+- **2026-12-22, shared/auto-applied (`macOS/src-apple-core/media/AVFoundationVideoBridge.mm`).** A
+  video that its edit list delays now plays to its end, one it trims no longer sticks on a
+  frame when first read partway in, and one it cuts partway through a frame starts with that
+  frame. The iPad uses the same reader, so it gets all three. No UI work; no row status changes.
+
+- **2026-12-22, shared/auto-applied (same file), follow-up to #7702.** The bridge's frame index
+  follows edit lists with several parts or a speed change, leaves out frames trimmed off either
+  end, and gives a cut first frame its time on the AVAssetReader path (macOS 12) too. Its per-file
+  caches go by the file's size and date as well as its name. Both apps link the bridge; no row
+  status changes. Desktop only: the sequence video preview holds the first frame until a late
+  video starts, and the FFmpeg reader (`src-core/media/FFmpegVideoReader.cpp`) goes back to the
+  first frame of a trimmed MP4. Known difference: FFmpeg drops a frame that an MP4's edit list
+  cuts partway through, so Linux starts such a clip one frame later than macOS and iPad.
+
+- **2026-12-22, shared/auto-applied (`src-core/media/WindowsHardwareVideoReader.cpp`,
+  `src-core/media/FFmpegVideoReader.cpp`, `src-core/effects/VideoEffect.cpp`, `macOS/src-apple-core/media/AVFoundationVideoBridge.mm`,
+  #7669).** A clip's last frame is served until the clip's length. Media Foundation and
+  the AVFoundation bridge had no frame for the second half of the last one, or for the
+  rest of a file whose audio outlasts its video, and FFmpeg never asked its decoder for
+  the frames it still held at the end of the file. Loop also
+  stays on the first frame, instead of drawing nothing, when a reader reports the end
+  before the clip's length. The iPad uses the same bridge; no row status changes.
+
+- **2026-12-22, desktop only (`src-core/media/FFmpegVideoReader.cpp`).** The FFmpeg reader's length
+  for an MP4 now counts a delay in front of the video and leaves out what its edit list trims, and
+  an MKV's is no longer thousands of times too long. The iPad has no FFmpeg and takes the length from AVFoundation, which does both; no row status changes.
+
+- **2026-12-22, shared/auto-applied (same files), follow-up to #7669.** Video: Slow/Accelerate
+  and the Manual treatments keep fractions of a millisecond, Sample Spacing is centred on the
+  crop, FFmpeg serves frames positioned past the clip's length and times B-frame AVIs correctly,
+  and Media Foundation repeats a clip's first frame and seeks past its last one. The AVFoundation
+  bridge finds the last frame that decodes when several are damaged or the file has no sample
+  cursors, so the iPad gets that too. No UI work; no row status changes.
+
+- **2026-12-22, desktop only (`src-core/media/WindowsHardwareVideoReader.cpp`,
+  `src-core/media/FFmpegVideoReader.cpp`).** Some versions of Media Foundation ignore MP4 edit
+  lists, so a file with B-frames played two frames late. The Windows reader now takes the
+  difference off its times, and leaves files whose list trims the start to FFmpeg. The FFmpeg reader (Windows, Linux, and macOS with hardware video off) can now seek back
+  to the start of a file whose edit list trims it. The iPad reads video with AVFoundation, which
+  applies the list itself, and has no FFmpeg, so none of this is needed there. No row status changes.
+
+- **2026-12-23, desktop only (same files), follow-up to #7691 and #7700.** The Windows reader also
+  leaves joined videos, and ones that start with frames stored out of order, to FFmpeg. The FFmpeg
+  length is right for a delayed video cut to a few frames or with uneven frame times, and for a list
+  that repeats part of the video, and Intel's decoder is reopened when a finished video loops. It
+  seeks to the right part of a joined video, and back past the first frame it was asked for. Known
+  difference: FFmpeg shows the later parts of a joined video with B-frames one frame late. The
+  iPad has no FFmpeg or Media Foundation. Check Sequence takes a Video effect's start time in seconds
+  off the clip's length (`src-core/effects/VideoEffect.cpp`), which is shared. No row status changes.
+
 - **The per-effect matrix is nearly saturated, and that is the real finding.** Because
   `JsonEffectPanel` and `EffectPropertyView` consume the same
   `resources/effectmetadata/*.json`, adding an effect setting on desktop lands on iPad
-  for free. **49 of 56 effects are ✅ on both the render and the settings-UI column, and
+  for free. **50 of 57 effects are ✅ on both the render and the settings-UI column, and
   none is ❌.** The 7 partials — Faces, Moving Head, Piano, Pictures, Shader, Shape,
   State — every one of them fails for a reason *outside* the JSON engine (default
   seeding, a compiled-out audio host, a missing assist canvas, a missing download
   browser, a weaker glyph picker, and — for the one hand-built desktop panel — bespoke
-  sub-panels with no metadata representation at all). Counted per column: 52/56 ✅ on
-  rendering, 50/56 ✅ on settings UI.
+  sub-panels with no metadata representation at all). Counted per column: 53/57 ✅ on
+  rendering, 51/57 ✅ on settings UI.
   Future desktop effect work should stay inside the JSON schema — anything that goes
   into a `CreateCustomControl` override without a matching JSON `custom` id is where
   parity actually breaks.

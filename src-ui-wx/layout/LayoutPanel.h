@@ -44,6 +44,9 @@ namespace Collab { struct LayoutFiles; }
 
 #include "setup/ControllerConnectionDialog.h"
 #include "shared/utils/xlPropertyGrid.h"
+#include "render/CameraNavigation.h"
+#include "render/LayoutAlign.h"
+#include "render/ViewCube.h"
 #include <wx/aui/aui.h>
 
 #include <algorithm>
@@ -312,6 +315,11 @@ class LayoutPanel: public wxPanel
         static const long ID_PREVIEW_SAVE_VIEWPOINT;
         static const long ID_PREVIEW_VIEWPOINT_DEFAULT;
         static const long ID_PREVIEW_VIEWPOINT_DEFAULT_RESTORE;
+        static const long ID_PREVIEW_SHOW_VIEW_CUBE;
+        static const long ID_PREVIEW_ORTHOGRAPHIC;
+        static const long ID_PREVIEW_ALIGN_GRID;
+        static const long ID_PREVIEW_SNAP_MODELS;
+        static const long ID_PREVIEW_SNAP_GRID;
         static const long ID_PREVIEW_VIEWPOINT2D;
         static const long ID_PREVIEW_VIEWPOINT3D;
         static const long ID_PREVIEW_DELETEVIEWPOINT2D;
@@ -366,7 +374,7 @@ class LayoutPanel: public wxPanel
 		void OnPreviewMouseWheel(wxMouseEvent& event);
 		void OnPreviewMouseWheelDown(wxMouseEvent& event);
 		void OnPreviewMouseWheelUp(wxMouseEvent& event);
-		void OnPreviewMagnify(wxMouseEvent& event);
+		void ZoomPreview(float factor, const wxPoint& pointer);
 		void OnPreviewModelPopup(wxCommandEvent &event);
 		void OnCheckBoxOverlapClick(wxCommandEvent& event);
 		void OnButtonSavePreviewClick(wxCommandEvent& event);
@@ -473,6 +481,9 @@ class LayoutPanel: public wxPanel
         void BeginImportModelFromFile(const std::string& xmodelPath);
         void showBackgroundProperties();
         void SelectAllModels();
+        void ZoomToSelection();
+        // The selected models or 3D objects, or the whole layout when none are.
+        std::optional<ViewCube::Bounds> GetSelectionBounds();
         void SetupPropGrid(BaseObject *model);
         void AddPreviewChoice(const std::string &name);
         // A layout group that is gone (someone else deleted it); shows Default when it was current.
@@ -684,6 +695,14 @@ class LayoutPanel: public wxPanel
         // new-API drag is in progress; legacy `MoveHandle3D` path
         // is bypassed in mouse-move/up when this is set.
         std::unique_ptr<handles::DragSession> m_dragSession;
+        // Snapping for the drag in progress, handle or body
+        LayoutAlign::Snapper _snapper;
+        bool _snapToModels = false;
+        bool _snapToGrid = false;
+        LayoutAlign::Options GetSnapOptions(const glm::vec3& at) const;
+        void BeginSnap(const glm::vec3& at, bool wholeModel, bool ignoreSets);
+        void EndSnap();
+        handles::UpdateResult UpdateDragSession(const wxMouseEvent& event);
 
         // SpaceMouse 6-DOF session. Held across consecutive
         // EVT_MOTION3D frames so per-frame Apply() calls accumulate
@@ -793,6 +812,14 @@ class LayoutPanel: public wxPanel
         BaseObject* last_highlight = nullptr;
         int m_last_mouse_x = 0;
         int m_last_mouse_y = 0;
+        CameraNavigation::NavigationTracker _navTracker;
+        bool _navRightPending = false;
+        bool _navLeftDown = false;
+        CameraNavigation::Style GetNavigationStyle() const;
+        bool HandleNavigationMotion(wxMouseEvent& event);
+        void EndNavigation();
+        void ShowPreviewContextMenu(wxMouseEvent& event);
+        void OnPreviewRightUp(wxMouseEvent& event);
         bool mouse_state_set = false;
 
         void OnSelectionChanged(wxTreeListEvent& event);
@@ -869,4 +896,6 @@ class LayoutPanel: public wxPanel
 
         bool zoom_gesture_active = false;
         bool rotate_gesture_active = false;
+        double _lastGestureZoom = 1.0;
+        double _lastGestureAngle = 0.0;
 };

@@ -563,6 +563,10 @@ void BaseSerializingVisitor::AddDmxModelAttributes(const DmxModel& dmx_model, At
 
 void BaseSerializingVisitor::AddDmxMovingHeadCommAttributes(const DmxMovingHeadComm& model, AttrCollector& attrs) {
     AddDmxModelAttributes(model, attrs);
+    if (!model.HasColorAbility()) {
+        // A record without a colour type loads as RGBW.
+        attrs.Add(XmlNodeKeys::DmxColorTypeAttribute, std::to_string((int)DmxColorAbility::DMX_COLOR_TYPE::DMX_COLOR_UNUSED));
+    }
     attrs.Add(XmlNodeKeys::DmxFixtureAttribute, model.GetFixture());
     // NOTE: Motor child elements are NOT written here. The calling Visit method
     // must write them via WriteDmxMotorElement after calling WriteOpenTag.
@@ -1086,6 +1090,13 @@ void BaseSerializingVisitor::Visit(const MultiPointModel& model) {
     AddMultiPointScreenLocationAttributes(model, attrs);
     attrs.Add(XmlNodeKeys::MultiStringsAttribute, std::to_string(model.GetNumStrings()));
     attrs.Add(XmlNodeKeys::ModelHeightAttribute,  std::to_string(model.GetModelHeight()));
+    // the start nodes decide which points each string takes
+    if (model.HasIndivStartNodes()) {
+        std::vector<int> nodeSize = model.GetNodeSizes();
+        for (int i = 0; i < (int)nodeSize.size(); i++) {
+            attrs.Add(model.StartNodeAttrName(i), std::to_string(nodeSize[i]));
+        }
+    }
     SortAttributes(attrs);
     WriteOpenTag(XmlNodeKeys::ModelNodeName, attrs, false);
     WriteOtherElements(dynamic_cast<const Model*>(&model));
@@ -1436,6 +1447,7 @@ void BaseSerializingVisitor::Visit(const DmxLightBar& model) {
     attrs.Add(XmlNodeKeys::LightBarZigZagAttribute, model.GetZigZag() ? "1" : "0");
     attrs.Add(XmlNodeKeys::LightBarWhiteModeAttribute, std::to_string(static_cast<int>(model.GetWhiteMode())));
     attrs.Add(XmlNodeKeys::LightBarDimmerLevelAttribute, std::to_string(model.GetDimmerLevel()));
+    attrs.Add(XmlNodeKeys::LightBarMaxFlashRateAttribute, std::to_string(model.GetMaxFlashRate()));
     attrs.Add(XmlNodeKeys::LightBarTiltRangeAttribute, std::to_string(model.GetTiltRange()));
     attrs.Add(XmlNodeKeys::LightBarTiltTravelAttribute, std::to_string(model.GetTiltTravelMs()));
     attrs.Add(XmlNodeKeys::LightBarTiltHoldAttribute, std::to_string(model.GetTiltHold()));

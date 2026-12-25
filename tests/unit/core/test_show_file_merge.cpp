@@ -752,6 +752,16 @@ TEST_CASE("Merge: a clean merge can still leave references dangling, and they ar
     CHECK(CheckReferences(Doc(mine).d, nullptr).empty());
 }
 
+TEST_CASE("Start channels name their controller however it is spaced", "[merge][showmerge]") {
+    pugi::xml_document nets, rgb;
+    REQUIRE(nets.load_string(Networks(Controller("C1", kA)).c_str()));
+    REQUIRE(rgb.load_string(Rgb(Model("A", kA, "StartChannel=\"! C1 :5\"")).c_str()));
+    CHECK(CheckReferences(rgb, &nets).empty());
+    RenameControllerReferences(rgb.document_element(), "C1", "Porch");
+    CHECK(std::string(rgb.document_element().child("models").child("model").attribute("StartChannel").value()) == "!Porch:5");
+    CHECK(CheckReferences(rgb, &nets).size() == 1);
+}
+
 TEST_CASE("Merge: reference checks see duplicate names and missing controllers", "[merge][showmerge]") {
     Doc rgb(Rgb(Model("A", "", "Controller=\"Gone\"") + Model("S", "", "ShadowModelFor=\"X\" ModelChain=\">Y\"") + Model("A"), Group("G", "S/Sub")));
     Doc nets(Networks(Controller("C") + Controller("C")));
@@ -1005,4 +1015,42 @@ TEST_CASE("Layout records: member list helpers", "[merge][layoutrecords]") {
     CHECK(LayoutRecords::IsBookkeepingAttribute("xlId"));
     CHECK(LayoutRecords::IsShowOwnedAttribute("model", "Controller"));
     CHECK_FALSE(LayoutRecords::IsShowOwnedAttribute("model", "Description"));
+}
+
+TEST_CASE("Merge: a model moved by a version that packed its strings is rewritten again from where that version put them", "[merge][showmerge][indivstart]") {
+    // The file had an Icicles saved by 2026.22. This version rewrote its String2..N to where the strings were and
+    // changed its brightness; a colleague on 2026.23, which packs every string from String1 and never reads
+    // String2..N, moved it to 2001.
+    const std::string icicles = R"(DisplayAs="Icicles" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" Advanced="1")";
+    std::string base = Rgb("<model name=\"I\"" + Id(kA) + " " + icicles + R"( StartChannel="1001" String1="1001" String2="31" String3="61" SourceVersion="2026.22"/>)");
+    std::string mine = Rgb("<model name=\"I\"" + Id(kA) + " " + icicles + R"( StartChannel="1001" String1="1001" String2="1031" String3="1061" SourceVersion="2026.23.2" Brightness="50"/>)");
+    std::string theirs = Rgb("<model name=\"I\"" + Id(kA) + " " + icicles + R"( StartChannel="2001" String1="2001" String2="31" String3="61" SourceVersion="2026.23"/>)");
+    Merge m = Rgbx(base, mine, theirs);
+    CHECK(m.Conflicts().empty());
+    Doc r = Result(m);
+    pugi::xml_node i = r.M("I");
+    CHECK(Attr(i, "StartChannel") == "2001");
+    CHECK(Attr(i, "String1") == "2001");
+    // the strings follow String1 again once the next load rewrites them from that version
+    CHECK(Attr(i, "String2") == "31");
+    CHECK(Attr(i, "String3") == "61");
+    CHECK(Attr(i, "SourceVersion") == "2026.23");
+    CHECK(Attr(i, "Brightness") == "50");
+}
+
+TEST_CASE("Merge: no conflict is asked for string start channels a packing version's move replaces", "[merge][showmerge][indivstart]") {
+    // As above, but the colleague on 2026.23 also typed String2 by hand: it differs on all three sides. Their
+    // string start channels are kept whichever side is picked, so there is nothing to ask.
+    const std::string icicles = R"(DisplayAs="Icicles" NumStrings="3" NodesPerString="10" DropPattern="3,4,5,4" Advanced="1")";
+    std::string base = Rgb("<model name=\"I\"" + Id(kA) + " " + icicles + R"( StartChannel="1001" String1="1001" String2="31" String3="61" SourceVersion="2026.22"/>)");
+    std::string mine = Rgb("<model name=\"I\"" + Id(kA) + " " + icicles + R"( StartChannel="1001" String1="1001" String2="1031" String3="1061" SourceVersion="2026.23.2"/>)");
+    std::string theirs = Rgb("<model name=\"I\"" + Id(kA) + " " + icicles + R"( StartChannel="2001" String1="2001" String2="500" String3="61" SourceVersion="2026.23"/>)");
+    Merge m = Rgbx(base, mine, theirs);
+    CHECK(m.Conflicts().empty());
+    Doc r = Result(m);
+    pugi::xml_node i = r.M("I");
+    CHECK(Attr(i, "String1") == "2001");
+    CHECK(Attr(i, "String2") == "500");
+    CHECK(Attr(i, "String3") == "61");
+    CHECK(Attr(i, "SourceVersion") == "2026.23");
 }

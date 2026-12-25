@@ -198,6 +198,8 @@ public:
     [[nodiscard]] int GetChannelsPerHead() const;
     [[nodiscard]] int ComputeChannelCount() const { return _numHeads * GetChannelsPerHead() + (IsArmShared() && !IsArmAtAddress() ? 1 : 0); }
 
+    // Heads in a full row of the Grid arrangement.
+    [[nodiscard]] int GetGridColumns() const;
     // Head base position in the model's unit box (x, z), base at y = -0.5.
     void GetHeadPosition(int head, float& x, float& z) const;
     // The same in metres from the model's centre, as the preview draws the
@@ -254,6 +256,14 @@ public:
                               std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger) const override;
     [[nodiscard]] int GetGroupHeadCount() const override { return _numHeads; }
 
+    [[nodiscard]] int GetSfxHeadCount() const override { return _numHeads; }
+    [[nodiscard]] SfxHeadInfo GetSfxHeadInfo(int head) const override;
+    void WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxChannelSetter& set) const override;
+    [[nodiscard]] float GetSfxLevelForReach(int head, float metres, int& flightMs) const override;
+    // The raw height channel value (0..255, or 0..65535 for 16 bit) for a
+    // command of 0..1, through the calibration.
+    [[nodiscard]] int HeightValueForCommand(float command, bool sixteenBit) const;
+
     virtual void DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
                                       xlGraphicsProgram* solidProgram, xlGraphicsProgram* transparentProgram, bool is_3d = false,
                                       const xlColor* color = nullptr, bool allowSelected = false, bool wiring = false,
@@ -300,6 +310,9 @@ public:
 
 protected:
     [[nodiscard]] std::vector<DmxChannelNode::Kind> GetSubModelChannelKinds() const override;
+    // A submodel where pixel n is heads[n] and drives its channels with `roles`
+    // together; no lines when the heads have none of them.
+    [[nodiscard]] DefaultSubModel HeadSubModel(const std::string& name, const std::vector<ChannelRole>& roles, const std::vector<int>& heads) const;
     // The render nodes for every channel: pixel kinds (gates, centred aim)
     // when `perHead`, raw levels otherwise. bufX is the head (perHead) or the
     // channel.
@@ -367,6 +380,12 @@ protected:
     void AppendFanGroup(std::vector<ChannelGroup>& groups) const;
     // Reads the fan channel of `head` into `hs`.
     void ReadFan(int head, const ChannelSource& value, HeadState& hs) const;
+    // The output channel is only on or off (a valve, an on/off fire channel).
+    [[nodiscard]] virtual bool IsOnOffOutput() const { return false; }
+    // The value that turns an on/off output on.
+    [[nodiscard]] virtual uint8_t GetOutputOnValue() const { return 255; }
+    // The model's limits for the SFX effect; `info` has the common fields.
+    virtual void FillSfxHeadInfo(SfxHeadInfo& info) const {}
     // What breaking `rule` means, for the check message.
     [[nodiscard]] virtual std::string TimingRuleMessage(int rule) const { return {}; }
 

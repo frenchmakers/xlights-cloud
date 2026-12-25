@@ -647,13 +647,14 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
         wxCheckBox *doUploadCheckbox = new wxCheckBox(FPPInstanceList, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, CHECK_COL + rowStr);
         FPPInstanceSizer->Add(doUploadCheckbox, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 1);
 
-        std::string lhn = "http://" + inst->hostName;
+        std::string lhn = inst->hostName;
         if (inst->hostName.find('.') == std::string::npos) {
             lhn += ".local";
         }
-        std::string lip = "http://" + inst->ipAddress;
+        lhn = "http://" + ip_utils::WebHost(lhn, inst->WebPort());
+        std::string lip = "http://" + ip_utils::WebHost(inst->ipAddress, inst->WebPort());
         if (!inst->proxy().empty()) {
-            lip = "http://" + inst->proxy() + "/proxy/" + inst->ipAddress;
+            lip = "http://" + ip_utils::WebHost(inst->proxy()) + "/proxy/" + ip_utils::WebHost(inst->ipAddress, inst->WebPort());
             lhn = lip;
         }
         wxWindow* hostIPWidget;
@@ -732,7 +733,8 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
             fseqWidget = Choice1;
             fseqBorder = 0;
         } else if (inst->fppType == FPP_TYPE::ESPIXELSTICK ) {
-            fseqWidget = new wxStaticText(FPPInstanceList, wxID_ANY, "V2 Sparse/Uncompressed", wxDefaultPosition, wxDefaultSize, 0, "ID_STATIC_TEXT_FS_" + rowStr);
+            // a controller that converts compressed files by itself gets the smaller file
+            fseqWidget = new wxStaticText(FPPInstanceList, wxID_ANY, inst->canUploadZstdFseq ? "V2 Sparse/zstd" : "V2 Sparse/Uncompressed", wxDefaultPosition, wxDefaultSize, 0, "ID_STATIC_TEXT_FS_" + rowStr);
         } else if (inst->fppType == FPP_TYPE::GENIUS) {
             wxChoice* Choice1 = new wxChoice(FPPInstanceList, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, FSEQ_COL + rowStr);
             wxFont font = Choice1->GetFont();
@@ -1783,6 +1785,9 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                         } else {
                             fseqversion = 2;
                             sparse = true;
+                            if (inst->fppType == FPP_TYPE::ESPIXELSTICK && inst->canUploadZstdFseq) {
+                                cType = FSEQFile::CompressionType::zstd;
+                            }
                         }
                         if (inst->PrepareUploadSequence(seq, fseq, m2, fseqversion, cType, sparse)) {
                             sendFailed[row] = true;

@@ -176,6 +176,21 @@ public:
     // The skull's servos (pan, tilt, nod, jaw, eye up/down, eye left/right),
     // nullptr for the ones it doesn't have.
     [[nodiscard]] std::vector<const Servo*> GetServoList() const;
+    // Eyes and the servos, with no channels for the ones it doesn't have.
+    [[nodiscard]] std::vector<SubModelPart> GetSubModelParts() const;
+    // One for each servo it has, and Eyes: their colour and brightness on one
+    // pixel.
+    [[nodiscard]] std::vector<DefaultSubModel> GetDefaultSubModels() const override;
+    [[nodiscard]] NodeBaseClass* CreateSubModelNode(size_t idx) const override;
+    // SFX effect: the skull is one head. Its level is its main motion, the
+    // jaw (else nod, else tilt, else pan); pan and tilt take the aim, the
+    // other servos rest at the middle of their limits, and the eyes are its
+    // lights.
+    [[nodiscard]] int GetSfxHeadCount() const override { return SfxMainServo() != nullptr ? 1 : 0; }
+    [[nodiscard]] SfxHeadInfo GetSfxHeadInfo(int head) const override;
+    void WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxChannelSetter& set) const override;
+    void InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
+                              std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger) const override;
     // Servos and cylinders with a travel time keep moving between frames.
     [[nodiscard]] int64_t GetPreviewMemoryMs() const override;
     void AdvancePreviewState(IModelPreview* preview) override;
@@ -191,9 +206,12 @@ protected:
     float PreviewServoPos(const std::string& preview, int64_t nowMs, const Servo* servo, bool active);
     [[nodiscard]] float LastServoPos(const std::string& preview, const Servo* servo, bool active) const;
     [[nodiscard]] int ServoIndex(const Servo* servo) const;
+    [[nodiscard]] const Servo* SfxMainServo() const;
     bool HasValidServoChannels() const;
     void ComputeServoMatrices(bool active, const std::function<float(Servo*, bool)>& servoPos,
                               glm::mat4& head_matrix, glm::mat4& jaw_matrix, glm::mat4& eye_matrix) const;
+    [[nodiscard]] std::vector<const Mesh*> GetMeshes() const override;
+    [[nodiscard]] glm::mat4 GetMeshPlacement() const override;
     bool GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const override;
 
     virtual std::list<std::string> CheckModelSettings() override;

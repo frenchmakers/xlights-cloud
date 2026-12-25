@@ -702,12 +702,42 @@ void MergeFields(Ctx& ctx, pugi::xml_node out, const RecordView& r, const Policy
     // Both versions took this record from the base show folder: what the base
     // owns follows the newer base sync rather than asking.
     const bool baseOwned = nm && nt && IsFromBase(nm) && IsFromBase(nt);
+    // A version that packs a model's strings from String1 (LayoutRecords::PacksIndivStrings) moved it, while the other
+    // side, a newer version, rewrote its String2..N to where the strings were: the field merge would put the moved
+    // String1 beside those, under the newer version, and they would stay apart. The packing side's string start
+    // channels and version are kept instead, so the next load rewrites them from where that version put them.
+    pugi::xml_node packing;
+    if (nb && nm && nt && std::string_view(any.name()) == "model") {
+        auto movedStrings = [&](pugi::xml_node side) {
+            for (pugi::xml_node n : { side, nb }) {
+                for (pugi::xml_attribute a = n.first_attribute(); a; a = a.next_attribute()) {
+                    std::string_view name = a.name();
+                    if ((name == "StartChannel" || LayoutRecords::IsStringStartChannelAttribute(name)) &&
+                        std::string_view(side.attribute(a.name()).as_string()) != std::string_view(nb.attribute(a.name()).as_string())) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        for (auto [side, other] : { std::pair{ nt, nm }, std::pair{ nm, nt } }) {
+            if (LayoutRecords::PacksIndivStrings(side) && !LayoutRecords::PacksIndivStrings(other) &&
+                !LayoutRecords::SavedBeforeIndivStringsPlaced(other.attribute("SourceVersion").as_string()) && movedStrings(side)) {
+                packing = side;
+                ctx.notes.push_back({ section, r.Any()->name,
+                                      "moved by a version that packs its strings; kept that version's string start channels, which are placed again on load" });
+                break;
+            }
+        }
+    }
     for (const auto& attr : names) {
         OptStr vb = AttrValue(nb, attr.c_str());
         OptStr vm = AttrValue(nm, attr.c_str());
         OptStr vt = AttrValue(nt, attr.c_str());
         OptStr chosen;
-        if (OptAttrValuesEqual(attr, vm, vb)) {
+        if (packing && (LayoutRecords::IsStringStartChannelAttribute(attr) || attr == "SourceVersion")) {
+            chosen = AttrValue(packing, attr.c_str());
+        } else if (OptAttrValuesEqual(attr, vm, vb)) {
             chosen = vt;
         } else if (OptAttrValuesEqual(attr, vt, vb)) {
             chosen = vm;
@@ -740,6 +770,9 @@ void MergeFields(Ctx& ctx, pugi::xml_node out, const RecordView& r, const Policy
         if (chosen) {
             node.append_attribute(attr.c_str()) = chosen->c_str();
         }
+    }
+    if (packing && !node.attribute("SourceVersion")) {
+        node.append_attribute("SourceVersion") = "";
     }
     std::string id = r.Id();
     if (!id.empty()) {
@@ -938,6 +971,13 @@ std::string MapName(const std::map<std::string, std::string>& map, const std::st
     return f == map.end() ? name : f->second;
 }
 
+// The controller of a "!Controller:1" start channel, which models read trimmed.
+std::string StartChannelController(const std::string& sc) {
+    std::string c = sc.substr(1, sc.find(':') == std::string::npos ? std::string::npos : sc.find(':') - 1);
+    const size_t b = c.find_first_not_of(" \t\r\n");
+    return b == std::string::npos ? std::string() : c.substr(b, c.find_last_not_of(" \t\r\n") - b + 1);
+}
+
 // ">Model:1", "@Model:1", "<Model:1": a start channel chained to a model.
 bool ChainedTarget(const std::string& sc, std::string& model, size_t& colon) {
     if (sc.size() < 2 || (sc[0] != '>' && sc[0] != '@' && sc[0] != '<')) {
@@ -1045,7 +1085,7 @@ void RewriteControllerRefs(pugi::xml_node root, const std::map<std::string, std:
             std::string sc = a.value();
             if (IsStartChannelAttr(a.name()) && sc.size() > 1 && sc[0] == '!') {
                 size_t colon = sc.find(':');
-                std::string ctrl = sc.substr(1, colon == std::string::npos ? std::string::npos : colon - 1);
+                std::string ctrl = StartChannelController(sc);
                 std::string mapped = MapName(map, ctrl);
                 if (mapped != ctrl) {
                     SetIfChanged(a, "!" + mapped + (colon == std::string::npos ? std::string() : sc.substr(colon)));
@@ -1565,7 +1605,7 @@ std::vector<ReferenceIssue> CheckReferences(const pugi::xml_document& rgbEffects
             if (ChainedTarget(sc, target, colon) && target != name && !names.count(target)) {
                 issues.push_back({ "models", name, "start channel '" + sc + "' refers to missing model '" + target + "'" });
             } else if (sc.size() > 1 && sc[0] == '!') {
-                std::string ctrl = sc.substr(1, sc.find(':') == std::string::npos ? std::string::npos : sc.find(':') - 1);
+                std::string ctrl = StartChannelController(sc);
                 if (!knownController(ctrl)) {
                     issues.push_back({ "models", name, "start channel '" + sc + "' refers to missing controller '" + ctrl + "'" });
                 }
@@ -1599,6 +1639,10 @@ std::vector<ReferenceIssue> CheckReferences(const pugi::xml_document& rgbEffects
         }
     }
     return issues;
+}
+
+void RenameControllerReferences(pugi::xml_node root, const std::string& from, const std::string& to) {
+    RewriteControllerRefs(root, { { from, to } });
 }
 
 } // namespace ShowFileMerge

@@ -2078,7 +2078,10 @@ bool xLightsApp::OnInit()
                 spdlog::info("--headless: rendering {}", seqPath);
                 const auto seqStart = std::chrono::steady_clock::now();
                 if (!ctx.OpenSequence(seqPath)) { allOk = false; continue; }
-                if (!ctx.RenderAndWait()) { allOk = false; }
+                if (!ctx.RenderAndWait()) {
+                    allOk = false;
+                    fprintf(stderr, "%s: the render did not complete, so its fseq may be missing models\n", seqPath.c_str());
+                }
                 wxFileName outFn(seq);
                 outFn.SetExt("fseq");
                 if (!outDir.IsEmpty()) outFn.SetPath(outDir);
@@ -2105,7 +2108,7 @@ bool xLightsApp::OnInit()
     }
 
     // Launches from scripts or at show time have nobody to answer a startup prompt.
-    const bool unattended = parser.Found("cs") || parser.Found("o") || parser.Found("q");
+    const bool unattended = parser.Found("cs") || parser.Found("o") || parser.Found("q") || parser.Found("r");
 
     //(*AppInitialize
     bool wxsOK = true;
@@ -2113,7 +2116,7 @@ bool xLightsApp::OnInit()
     BitmapCache::SetupArtProvider();
     if (wxsOK)
     {
-    	xLightsFrame* Frame = new xLightsFrame(nullptr, ab, -1, renderOnlyMode, unattended);
+    	xLightsFrame* Frame = new xLightsFrame(nullptr, ab, -1, renderOnlyMode, unattended, parser.Found("cs"));
         if (Frame->CurrentDir == "") {
             spdlog::info("Show directory not set");
         }
@@ -2148,7 +2151,6 @@ bool xLightsApp::OnInit()
 
     if (parser.Found("cs")) {
         spdlog::info("-v: Check sequence mode is ON");
-        topFrame->_checkSequenceMode = true;
         topFrame->CallAfter(&xLightsFrame::OpenAndCheckSequence, sequenceFiles, true);
     }
 
@@ -2165,6 +2167,12 @@ bool xLightsApp::OnInit()
     spdlog::info("XLightsApp OnInit Done.");
 
     return wxsOK;
+}
+
+int xLightsApp::OnRun()
+{
+    const int rc = wxApp::OnRun();
+    return rc != 0 ? rc : exitCode;
 }
 
 void xLightsApp::WipeSettings()
@@ -2188,3 +2196,4 @@ wxString xLightsApp::mediaDir;
 wxString xLightsApp::showDir;
 wxString xLightsApp::cleanupDir;
 wxArrayString xLightsApp::sequenceFiles;
+int xLightsApp::exitCode = 0;

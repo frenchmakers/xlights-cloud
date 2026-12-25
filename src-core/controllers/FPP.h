@@ -55,6 +55,8 @@ class FPP : public BaseController
     virtual ~FPP();
     
     std::string &proxy() { return _fppProxy; }
+    // The port this FPP's web UI is on, as discovery heard (ip_utils::GetWebPort).
+    int WebPort() const;
     
     std::string hostName;
     std::string description;
@@ -85,6 +87,8 @@ class FPP : public BaseController
     std::string controllerVariant;
     bool upload{ false };
     bool canZipUpload = false;
+    // the controller converts FSEQ files compressed with zstd by itself, so they are sent as they are
+    bool canUploadZstdFseq = false;
 
     UICallbacks *_ui = nullptr;
     DiscoveryDelegate *_authDelegate = nullptr;
@@ -267,7 +271,12 @@ private:
     
     void DumpJSON(const nlohmann::json& json) const;
 
+    // "http://host[:port]", or the same through the proxy.  ipAddForGet is the
+    // URL's host part, which is what CurlManager keeps credentials by.
+    std::string BaseURL(std::string& ipAddForGet) const;
     std::string MakeFullURL(const std::string& url, std::string& ipAddForGet) const;
+    bool ProbeWebPort();
+    bool webPortProbed = false;
     bool GetURLAsJSON(const std::string& url, nlohmann::json& val, bool recordError = true);
     bool GetURLAsString(const std::string& url, std::string& val, bool recordError = true);
     enum class ContentCheck { Same, Different, Unknown };

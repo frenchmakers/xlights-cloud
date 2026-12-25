@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include <filesystem>
+#include <memory>
 #include <spdlog/fmt/fmt.h>
 
 #include <glm/mat4x4.hpp>
@@ -19,6 +20,7 @@
 #include "DmxSkull.h"
 #include "Mesh.h"
 #include "Servo.h"
+#include "DmxChannelNode.h"
 #include "DmxColorAbilityRGB.h"
 #include "../../graphics/IModelPreview.h"
 #include "../ModelManager.h"
@@ -256,6 +258,156 @@ std::vector<const Servo*> DmxSkull::GetServoList() const
              has_jaw ? jaw_servo.get() : nullptr, has_eye_ud ? eye_ud_servo.get() : nullptr, has_eye_lr ? eye_lr_servo.get() : nullptr };
 }
 
+std::vector<DmxModel::SubModelPart> DmxSkull::GetSubModelParts() const
+{
+    const int channels = (int)Nodes.size();
+    SubModelPart eyes{ "Eyes", {} };
+    if (const auto* rgb = dynamic_cast<const DmxColorAbilityRGB*>(color_ability.get()); has_color && rgb != nullptr) {
+        for (const int ch : { (int)rgb->GetRedChannel(), (int)rgb->GetGreenChannel(), (int)rgb->GetBlueChannel() }) {
+            if (ch > 0 && ch <= channels) {
+                eyes.channels.push_back(ch);
+            }
+        }
+        if (!eyes.channels.empty() && eye_brightness_channel > 0 && eye_brightness_channel <= channels) {
+            eyes.channels.push_back(eye_brightness_channel);
+        }
+    }
+    auto servo = [channels](const char* name, bool has, const std::unique_ptr<Servo>& s) {
+        return SubModelPart{ name, ServoSlots::Channels(has ? s.get() : nullptr, channels) };
+    };
+    return { std::move(eyes), servo("Jaw", has_jaw, jaw_servo), servo("Pan", has_pan, pan_servo), servo("Tilt", has_tilt, tilt_servo),
+             servo("Nod", has_nod, nod_servo), servo("Eye U-D", has_eye_ud, eye_ud_servo), servo("Eye L-R", has_eye_lr, eye_lr_servo) };
+}
+
+std::vector<Model::DefaultSubModel> DmxSkull::GetDefaultSubModels() const
+{
+    return PartSubModels(GetSubModelParts());
+}
+
+NodeBaseClass* DmxSkull::CreateSubModelNode(size_t idx) const
+{
+    if (NodeBaseClass* n = ServoSlots::SubModelNode(GetServoList(), *Nodes[idx], idx)) {
+        return n;
+    }
+    if (has_color && (int)idx + 1 == eye_brightness_channel) {
+        // Full on when lit, as the colour channels already carry the level. A
+        // table rather than a Gate, so the DMX effect still writes raw values.
+        static const auto lit = [] {
+            auto t = std::make_shared<DmxChannelNode::HeightTable>();
+            t->fill(255);
+            (*t)[0] = 0;
+            return std::shared_ptr<const DmxChannelNode::HeightTable>(t);
+        }();
+        return new DmxChannelNode(*Nodes[idx], DmxChannelNode::Kind::Height, 255, lit);
+    }
+    return DmxModel::CreateSubModelNode(idx);
+}
+
+const Servo* DmxSkull::SfxMainServo() const
+{
+    const std::pair<bool, const Servo*> order[] = { { has_jaw, jaw_servo.get() }, { has_nod, nod_servo.get() }, { has_tilt, tilt_servo.get() }, { has_pan, pan_servo.get() } };
+    for (const auto& [has, servo] : order) {
+        if (has && servo != nullptr && servo->GetChannel() > 0) {
+            return servo;
+        }
+    }
+    return nullptr;
+}
+
+SfxHeadInfo DmxSkull::GetSfxHeadInfo(int head) const
+{
+    SfxHeadInfo info;
+    const Servo* main = SfxMainServo();
+    if (head != 0 || main == nullptr) {
+        return info;
+    }
+    info.variable = true;
+    info.hasPan = has_pan && pan_servo.get() != main && pan_servo->GetChannel() > 0;
+    info.hasTilt = has_tilt && tilt_servo.get() != main && tilt_servo->GetChannel() > 0;
+    info.hasLights = has_color;
+    info.x = screenLocation.GetWorldPos_X();
+    info.y = screenLocation.GetWorldPos_Y();
+    info.z = screenLocation.GetWorldPos_Z();
+    return info;
+}
+
+void DmxSkull::WriteSfxHead(int head, const SfxHeadCommand& cmd, const SfxChannelSetter& set) const
+{
+    const Servo* main = SfxMainServo();
+    if (head != 0 || main == nullptr) {
+        return;
+    }
+    // `at` 0..1 across the servo's limits.
+    auto move = [&](const Servo* s, float at) {
+        if (s == nullptr || s->GetChannel() <= 0) {
+            return;
+        }
+        const int lo = s->GetMinLimit();
+        const int hi = std::max(lo, s->GetMaxLimit());
+        // 0 tells a servo to stay where it is, so a limit of 0 is never sent as 0.
+        const int raw = std::max(1, lo + (int)std::lround(std::clamp(at, 0.0f, 1.0f) * (float)(hi - lo)));
+        const int ch = s->GetChannel() - 1;
+        if (s->Is16Bit()) {
+            set(ch, (uint8_t)std::clamp(raw >> 8, 0, 255));
+            set(ch + 1, (uint8_t)(raw & 0xFF));
+        } else {
+            set(ch, (uint8_t)std::clamp(raw, 0, 255));
+        }
+    };
+    const std::pair<bool, const Servo*> all[] = { { has_pan, pan_servo.get() }, { has_tilt, tilt_servo.get() }, { has_nod, nod_servo.get() },
+                                                  { has_jaw, jaw_servo.get() }, { has_eye_ud, eye_ud_servo.get() }, { has_eye_lr, eye_lr_servo.get() } };
+    for (const auto& [has, servo] : all) {
+        if (!has) {
+            continue;
+        }
+        if (servo == main) {
+            move(servo, cmd.level);
+        } else if (servo == pan_servo.get()) {
+            move(servo, cmd.pan);
+        } else if (servo == tilt_servo.get()) {
+            move(servo, cmd.tilt);
+        } else {
+            move(servo, 0.5f);
+        }
+    }
+    if (has_color && cmd.lights) {
+        auto put = [&](int channel, uint8_t v) {
+            if (channel > 0) {
+                set(channel - 1, v);
+            }
+        };
+        // The colour as the model's colour ability writes it (RGB, RGBW, a
+        // wheel, ...); a channel it leaves alone keeps alpha 0.
+        xlColorVector channels((size_t)GetNodeCount(), xlColor(0, 0, 0, 0));
+        color_ability->SetColorPixels(cmd.color, channels);
+        for (size_t ch = 0; ch < channels.size(); ++ch) {
+            if (channels[ch].alpha != 0) {
+                set((int)ch, channels[ch].red);
+            }
+        }
+        put(eye_brightness_channel, (cmd.color.red | cmd.color.green | cmd.color.blue) != 0 ? 255 : 0);
+    }
+}
+
+void DmxSkull::InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
+                                    std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger) const
+{
+    if (type != SFX_CHANNELS_BUFFER_STYLE) {
+        DmxModel::InitGroupMemberNodes(type, camera, transform, newNodes, BufferWi, BufferHi, stagger);
+        return;
+    }
+    // The raw channels, one pixel each.
+    BufferWi = (int)GetNodeCount();
+    BufferHi = 1;
+    for (int cur = 0; cur < BufferWi; ++cur) {
+        newNodes.push_back(NodeBaseClassPtr(Nodes[(size_t)cur]->clone()));
+        for (auto& coord : newNodes.back()->Coords) {
+            coord.bufX = cur;
+            coord.bufY = 0;
+        }
+    }
+}
+
 int DmxSkull::ServoIndex(const Servo* servo) const
 {
     const Servo* all[] = { pan_servo.get(), tilt_servo.get(), nod_servo.get(), jaw_servo.get(), eye_ud_servo.get(), eye_lr_servo.get() };
@@ -378,6 +530,23 @@ void DmxSkull::ComputeServoMatrices(bool active, const std::function<float(Servo
 std::vector<std::string> DmxSkull::GetMotionParts() const
 {
     return { "Head", "Jaw" };
+}
+
+std::vector<const Mesh*> DmxSkull::GetMeshes() const
+{
+    std::vector<const Mesh*> res;
+    for (const Mesh* m : { head_mesh.get(), jaw_mesh.get(), eye_l_mesh.get(), eye_r_mesh.get() }) {
+        if (m != nullptr) {
+            res.push_back(m);
+        }
+    }
+    return res;
+}
+
+glm::mat4 DmxSkull::GetMeshPlacement() const
+{
+    // As DisplayModelOnWindow scales and shifts them in 3D
+    return glm::translate(glm::scale(glm::mat4(1.0f), glm::vec3(0.7f)), glm::vec3(0.0f, -0.7f, 0.0f));
 }
 
 bool DmxSkull::GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const
@@ -557,6 +726,7 @@ std::list<std::string> DmxSkull::CheckModelSettings()
         res.push_back(fmt::format("    ERR: Model {} eye left/right servo channel refers to a channel ({}) not present on the model which only has {} channels.", GetName(), eye_lr_servo->GetChannel(), nodeCount));
     }
 
+    res.splice(res.end(), CheckPartSubModels(GetSubModelParts()));
     res.splice(res.end(), DmxModel::CheckModelSettings());
     return res;
 }

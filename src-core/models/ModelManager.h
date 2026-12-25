@@ -125,6 +125,10 @@ class ModelManager : public ObjectManager
         bool IsLowDefinitionRender() const;
         bool IsValidControllerModelChain(Model* m, std::string& tip) const;
         Model *createAndAddModel(pugi::xml_node node, int previewW, int previewH);
+        // createAndAddModel for a model record read from a layout file (a load, another show's layout): one with no
+        // SourceVersion was saved before models carried one, so before 2026.23.2 too (see
+        // XmlDeserializingModelFactory::Deserialize). RecalcStartChannels must run afterwards.
+        Model* createAndAddModelFromFile(pugi::xml_node node, int previewW, int previewH);
         std::string GetModelsOnChannels(uint32_t start, uint32_t end, int perLine) const;
         std::vector<std::string> GetGroupsContainingModel(const Model* model) const;
         // Reconcile the group memberships of one or more just-replaced models
@@ -139,6 +143,9 @@ class ModelManager : public ObjectManager
 
         int GetPreviewWidth() const { return previewWidth; }
         int GetPreviewHeight() const { return previewHeight; }
+        // Also resizes the groups with the grid layout, which the preview sizes. Returns whether there are any.
+        // Rendering must have been stopped.
+        bool SetPreviewSize(int w, int h);
         // Both return true if the base rgb effects file loaded and the merge ran (even if nothing
         // changed); false only if the base file could not be loaded. Optional 'changed' reports
         // whether any model/group content was actually modified.
@@ -263,6 +270,9 @@ class ModelManager : public ObjectManager
     // taken; `used` is updated.
     void ClaimObjectIdsInFileOrder(pugi::xml_node parent, const char* childName, std::unordered_set<std::string>& used);
     void AddASAPWorkIfAny(uint32_t work, const std::string& from) const;
+    // Marks the groups holding a member's old position for a rebuild. A start channel pass leaves the change count
+    // of a model it didn't change alone, so that alone doesn't tell them.
+    void MarkGroupsWithMovedMembers() const;
 
     OutputManager* _outputManager = nullptr;
     RenderContext* _renderContext = nullptr;
