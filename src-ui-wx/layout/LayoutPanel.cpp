@@ -4994,6 +4994,10 @@ void LayoutPanel::UpdateStartHints()
         }
         modelPreview->Show(!showCard);
         PreviewGLPanel->Layout();
+        if (showCard) {
+            // Windows keeps the old pixels of the controls the layout has just moved.
+            _startCard->Refresh();
+        }
     }
 }
 
