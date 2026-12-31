@@ -2606,6 +2606,8 @@ struct LayoutEditorView: View {
         let model    = (row["model"]    as? String) ?? ""
         let active   = (row["active"]   as? String) ?? ""
         let osf      = ((row["caps.openSourceFirmware"] as? NSNumber)?.boolValue) ?? false
+        let canUpload = ((row["caps.supportsUpload"] as? NSNumber)?.boolValue ?? false)
+            || ((row["caps.supportsInputOnlyUpload"] as? NSNumber)?.boolValue ?? false)
         let isFromBase = (row["isFromBase"] as? NSNumber)?.boolValue ?? false
 
         // Prefer the wire protocol (DDP, E1.31, ArtNet, DMX…) over
@@ -2641,7 +2643,7 @@ struct LayoutEditorView: View {
                     Image(systemName: "checkmark.shield")
                         .font(.caption2)
                         .foregroundStyle(.green)
-                        .help("Open-source firmware — Upload + Visualize supported")
+                        .help(canUpload ? "Open-source firmware — Upload + Visualize supported" : "Open-source firmware — Visualize supported")
                 }
                 Spacer(minLength: 0)
                 pingDot(for: name, ip: ip)
@@ -2683,6 +2685,8 @@ struct LayoutEditorView: View {
         let ip = (row["ip"] as? String) ?? ""
         let active = (row["active"] as? String) ?? ""
         let isFromBase = (row["isFromBase"] as? NSNumber)?.boolValue ?? false
+        let supportsUpload = (row["caps.supportsUpload"] as? NSNumber)?.boolValue ?? false
+        let supportsInput = (row["caps.supportsInputOnlyUpload"] as? NSNumber)?.boolValue ?? false
 
         if !ip.isEmpty {
             Button {
@@ -2694,10 +2698,12 @@ struct LayoutEditorView: View {
             }
         }
         if osf {
-            Button {
-                pendingUploadConfirmName = name
-            } label: {
-                Label("Upload", systemImage: "icloud.and.arrow.up")
+            if supportsUpload || supportsInput {
+                Button {
+                    pendingUploadConfirmName = name
+                } label: {
+                    Label("Upload", systemImage: "icloud.and.arrow.up")
+                }
             }
             Button {
                 visualizeControllerPayload = ControllerVisualizePayload(controllerName: name)
@@ -3042,6 +3048,8 @@ struct LayoutEditorView: View {
             if let name = viewModel.layoutEditorSelectedController,
                let detail = viewModel.document.controllerDetail(forName: name) as [String: Any]? {
                 let osf = ((detail["caps.openSourceFirmware"] as? NSNumber)?.boolValue) ?? false
+                let supportsUpload = ((detail["caps.supportsUpload"] as? NSNumber)?.boolValue) ?? false
+                let supportsInput = ((detail["caps.supportsInputOnlyUpload"] as? NSNumber)?.boolValue) ?? false
                 let ip = (detail["ip"] as? String) ?? ""
                 let web = (detail["url"] as? String) ?? ""
                 let httpURL: URL? = ip.isEmpty || web.isEmpty ? nil : URL(string: web)
@@ -3061,6 +3069,7 @@ struct LayoutEditorView: View {
                     token: summaryToken,
                     models: (viewModel.document.modelNames(forController: name) as [String]),
                     openSourceFirmware: osf,
+                    canUpload: supportsUpload || supportsInput,
                     editingAllowed: networkChangesAllowed,
                     httpURL: httpURL,
                     proxyURL: proxyURL,
@@ -5397,7 +5406,7 @@ private struct LayoutEditorPropertiesView: View {
                     onClearDimmingCurve()
                 }
             } message: {
-                Text("Removes the dimming curve from \(modelName). Editing curves isn't yet available on iPad — you'll need the desktop to add one back.")
+                Text("Removes the dimming curve from \(modelName).")
             }
 
             section($expandedControllerConnection, title: "Controller Connection") {
@@ -5416,7 +5425,7 @@ private struct LayoutEditorPropertiesView: View {
                 if mode == "single" {
                     row("Color") { stringColorRow }
                 } else if mode == "superstring" {
-                    row("Colours") {
+                    row("Colors") {
                         LayoutEditorIntSpin(
                             id: "\(modelName).superStringCount.\(token)",
                             initial: (summary["superStringCount"] as? NSNumber)?.intValue ?? 1,
@@ -5427,7 +5436,7 @@ private struct LayoutEditorPropertiesView: View {
                     }
                     let colours = (summary["superStringColours"] as? [String]) ?? []
                     ForEach(Array(colours.enumerated()), id: \.offset) { idx, hex in
-                        row("Colour \(idx + 1)") {
+                        row("Color \(idx + 1)") {
                             // J-21 — Editable Superstring colour via
                             // the new per-index bridge setter. sRGB
                             // round-trip via the shared helpers.
@@ -6974,7 +6983,7 @@ private struct LayoutEditorPropertiesView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: 130, alignment: .trailing)
                 Button {
-                    openLocked("DMX colour wheel scroll") {
+                    openLocked("DMX color wheel scroll") {
                         dmxColorScrollEditorPayload = DmxColorScrollPayload(entries: entries)
                     }
                 } label: {
@@ -6983,17 +6992,17 @@ private struct LayoutEditorPropertiesView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("Edit colour wheel scroll ranges")
+                .accessibilityLabel("Edit color wheel scroll ranges")
             }
         case "wheelColorList":
             // J-30 — DmxColorAbilityWheel custom-colour list.
             let entries = (d["value"] as? NSArray) ?? []
             HStack(spacing: 6) {
-                Text("\(entries.count) colour\(entries.count == 1 ? "" : "s")")
+                Text("\(entries.count) color\(entries.count == 1 ? "" : "s")")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: 130, alignment: .trailing)
                 Button {
-                    openLocked("DMX wheel colours") {
+                    openLocked("DMX wheel colors") {
                         dmxWheelColorEditorPayload = DmxWheelColorListPayload(entries: entries)
                     }
                 } label: {
@@ -7002,7 +7011,7 @@ private struct LayoutEditorPropertiesView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("Edit wheel colours")
+                .accessibilityLabel("Edit wheel colors")
             }
         case "positionZoneList":
             // J-30 — DmxMovingHeadAdv collision-avoidance zones.
@@ -8699,7 +8708,7 @@ private struct GenerateSubmodelsSheet: View {
 }
 
 /// J-30 — Aliases editor for a single submodel. Mirrors
-/// desktop's EditSubmodelAliasesDialog: list + add / delete /
+/// desktop's EditAliasesDialog: list + add / delete /
 /// move up / move down. Persists on Save.
 private struct SubModelAliasesSheet: View {
     let parentModel: String
@@ -9279,6 +9288,11 @@ private struct StartChannelEditorSheet: View {
         if let v = Int(s) {
             mode = .noneFmt
             channel = v
+        } else if let i = s.lastIndex(of: ":") {
+            // Old form of "from the end of a model": no prefix, or "<".
+            mode = .fromModel
+            pickedModel = String(s[..<i].drop(while: { $0 == "<" }))
+            channel     = Int(s[s.index(after: i)...]) ?? 1
         }
     }
 }
@@ -10471,17 +10485,20 @@ private struct FaceStatePayload: Identifiable {
             case .dimming: return "Dimming Curve"
             }
         }
-        /// Suggested keys when the user creates a new entry —
-        /// matches desktop's standard phoneme set for faces and
-        /// the channel list for dimming. States are user-named
-        /// so no suggestions.
+        /// The setting names the core reads from a face or a
+        /// dimming curve. States are user-named, so the detail
+        /// view has an "Add state" field for them instead.
         var suggestedAttributeKeys: [String] {
             switch self {
-            case .faces:
-                return ["AI", "E", "FV", "L", "MBP", "O", "U", "WQ", "etc",
-                        "Eyes-Open", "Eyes-Closed"]
+            case .faces:   return XLSequenceDocument.faceDefinitionKeys()
             case .states:  return []
-            case .dimming: return ["gamma", "offset", "subtract", "scale", "file"]
+            case .dimming: return XLSequenceDocument.dimmingDefinitionKeys()
+            }
+        }
+        var newEntry: [String: String] {
+            switch self {
+            case .faces, .states: return XLSequenceDocument.nodeRangeDefinition()
+            case .dimming:        return XLSequenceDocument.neutralDimmingDefinition()
             }
         }
     }
@@ -10513,7 +10530,7 @@ private struct FaceStateEditorSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Add") {
+                Section {
                     HStack {
                         TextField("New \(payload.kind.title.lowercased()) name",
                                   text: $newEntryName)
@@ -10524,6 +10541,12 @@ private struct FaceStateEditorSheet: View {
                         Button("Add", action: addEntry)
                             .disabled(normalizedNewName.isEmpty ||
                                       entries[normalizedNewName] != nil)
+                    }
+                } header: {
+                    Text("Add")
+                } footer: {
+                    if payload.kind == .dimming {
+                        Text("Use the name all for every colour, or red, green and blue.")
                     }
                 }
                 Section(entries.isEmpty ? "Nothing defined"
@@ -10558,6 +10581,7 @@ private struct FaceStateEditorSheet: View {
                 FaceStateEntryDetailView(
                     entryName: name,
                     suggestedKeys: payload.kind.suggestedAttributeKeys,
+                    canAddStates: payload.kind == .states,
                     document: payload.kind == .dimming ? nil : document,
                     modelName: payload.modelName,
                     attributes: Binding(
@@ -10589,7 +10613,7 @@ private struct FaceStateEditorSheet: View {
     private func addEntry() {
         let n = normalizedNewName
         guard !n.isEmpty, entries[n] == nil else { return }
-        entries[n] = [:]
+        entries[n] = payload.kind.newEntry
         newEntryName = ""
     }
 }
@@ -10601,10 +10625,12 @@ private struct FaceStateEditorSheet: View {
 private struct FaceStateEntryDetailView: View {
     let entryName: String
     let suggestedKeys: [String]
+    let canAddStates: Bool
     let document: XLSequenceDocument?
     let modelName: String
     @Binding var attributes: [String: String]
     @State private var newKey: String = ""
+    @State private var newStateName: String = ""
     @State private var nodePickerKey: String? = nil
 
     var body: some View {
@@ -10638,6 +10664,23 @@ private struct FaceStateEntryDetailView: View {
                     }
                 }
             }
+            if canAddStates {
+                Section {
+                    HStack {
+                        TextField("State name", text: $newStateName)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled(true)
+                            .submitLabel(.done)
+                            .onSubmit(addState)
+                        Button("Add", action: addState)
+                            .disabled(!XLSequenceDocument.isStateName(normalizedStateName))
+                    }
+                } header: {
+                    Text("Add state")
+                } footer: {
+                    Text("Adds the next free number, such as s001, for the nodes, and s001-Name for the name. A name can't have spaces or punctuation other than - _ / \\ | #.")
+                }
+            }
             Section("Add attribute") {
                 HStack {
                     TextField("Key", text: $newKey)
@@ -10653,7 +10696,9 @@ private struct FaceStateEntryDetailView: View {
             Section(attributes.isEmpty ? "No attributes"
                                        : "Attributes (\(attributes.count))") {
                 if attributes.isEmpty {
-                    Text("Tap a suggested key, or type a new key in 'Add attribute' above.")
+                    Text(canAddStates
+                         ? "Type a name in 'Add state' above."
+                         : "Tap a suggested key, or type a new key in 'Add attribute' above.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
@@ -10711,6 +10756,17 @@ private struct FaceStateEntryDetailView: View {
 
     private var normalizedNewKey: String {
         newKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var normalizedStateName: String {
+        newStateName.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func addState() {
+        let name = normalizedStateName
+        guard XLSequenceDocument.isStateName(name) else { return }
+        attributes = XLSequenceDocument.definition(attributes, addingState: name)
+        newStateName = ""
     }
 
     private func addAttr() {
@@ -10889,7 +10945,7 @@ private struct DmxWheelColorListEditorSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section(footer: Text("Each entry maps a colour wheel slot to a DMX value (0–255). Max 25 entries.")
+                Section(footer: Text("Each entry maps a color wheel slot to a DMX value (0–255). Max 25 entries.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)) {
                     ForEach($rows) { $row in
@@ -10918,11 +10974,11 @@ private struct DmxWheelColorListEditorSheet: View {
                         rows.append(DmxWheelColorListEntry(
                             colorHex: "#FFFFFF", dmxValue: 0))
                     } label: {
-                        Label("Add Colour", systemImage: "plus.circle")
+                        Label("Add Color", systemImage: "plus.circle")
                     }
                 }
             }
-            .navigationTitle("Wheel Colours")
+            .navigationTitle("Wheel Colors")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -11467,7 +11523,7 @@ private struct DmxColorScrollEditorSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section(footer: Text("Slices of the colour wheel channel that spin the wheel continuously, in wheel turns a minute from the slice's DMX Min to its DMX Max (negative turns it backwards). The Moving Head effect's Color Scroll uses them.")
+                Section(footer: Text("Slices of the color wheel channel that spin the wheel continuously, in wheel turns a minute from the slice's DMX Min to its DMX Max (negative turns it backwards). The Moving Head effect's Color Scroll uses them.")
                             .font(.caption2).foregroundStyle(.secondary)) {
                     ForEach($ranges) { $r in
                         VStack(alignment: .leading, spacing: 6) {
@@ -13666,6 +13722,7 @@ private struct LayoutEditorControllerDetailView: View {
     let token: Int
     let models: [String]
     let openSourceFirmware: Bool
+    let canUpload: Bool
     let editingAllowed: Bool
     let httpURL: URL?
     let proxyURL: URL?
@@ -13730,14 +13787,16 @@ private struct LayoutEditorControllerDetailView: View {
                     .controlSize(.small)
                 }
                 if openSourceFirmware {
-                    Button {
-                        onUpload()
-                    } label: {
-                        Label("Upload", systemImage: "icloud.and.arrow.up")
+                    if canUpload {
+                        Button {
+                            onUpload()
+                        } label: {
+                            Label("Upload", systemImage: "icloud.and.arrow.up")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(!editingAllowed)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(!editingAllowed)
                     Button {
                         onVisualize()
                     } label: {

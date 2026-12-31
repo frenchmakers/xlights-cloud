@@ -21,6 +21,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <utility>
 #include <vector>
 
 
@@ -199,9 +200,6 @@ struct ScaledImageCacheKey {
     }
 };
 
-// Callback type for loading animated images (GIF, WebP). Registered by UI layer.
-using AnimationLoaderFunc = std::function<AnimatedImageData(const uint8_t* data, size_t len, const std::string& filename)>;
-
 /**
  * ImageCacheEntry - Represents a cached image with its metadata
  */
@@ -258,8 +256,12 @@ public:
     // The frames an embedded frame series saves as <Frame> nodes: {ms, base64 PNG}.
     std::vector<std::pair<int, std::string>> GetFrameSeries() const;
 
-    // Set animation loaders (called once during app init)
-    static void SetWebPLoader(AnimationLoaderFunc loader) { _webpLoader = std::move(loader); }
+    // Set animation loaders (called once during app init). xlImage gets the WebP one too,
+    // for the pictures of models and view objects.
+    static void SetWebPLoader(AnimationLoaderFunc loader) {
+        SetWebPImageLoader(loader);
+        _webpLoader = std::move(loader);
+    }
 
 private:
     void LoadFromFile(const std::string& filepath);
@@ -424,6 +426,10 @@ public:
     // can't be opened.
     int GetDurationMS();
 
+    // Width and height of the video itself, read on the first call and kept.
+    // 0, 0 when the file can't be opened.
+    std::pair<int, int> GetNativeSize();
+
     void Load() override;
     bool LoadFromXml(const pugi::xml_node& node) override;
     void SaveToXml(pugi::xml_node& parent) const override;
@@ -433,6 +439,7 @@ private:
     int _thumbW = 0, _thumbH = 0;
     // -1 sentinel: not yet probed. 0: probed and failed. >0: duration.
     std::atomic<int> _durationMS{-1};
+    std::optional<std::pair<int, int>> _nativeSize;
 };
 
 /**
@@ -605,6 +612,32 @@ public:
     // === Query helpers ===
     std::vector<std::string> GetVideoFilePaths() const;
 
+    // What the reader a render uses says about a video file: length in
+    // milliseconds (0 when the file can't be read) and native size.
+    struct VideoReaderInfo {
+        int lengthMS = 0;
+        int width = 0;
+        int height = 0;
+    };
+    VideoReaderInfo GetVideoReaderInfo(const std::string& resolvedPath);
+
+    // Opening that reader is slow. While one of these lives, each file is
+    // opened once, also one that can't be read. Keep it no longer than one pass
+    // over the effects: the answer changes with the decoder chosen in
+    // Preferences, and when a file is unlocked or downloaded, neither of which
+    // shows in the file's time or size.
+    class KeepVideoReaderInfo {
+    public:
+        explicit KeepVideoReaderInfo(SequenceMedia& media);
+        ~KeepVideoReaderInfo();
+        KeepVideoReaderInfo(const KeepVideoReaderInfo&) = delete;
+        KeepVideoReaderInfo& operator=(const KeepVideoReaderInfo&) = delete;
+
+    private:
+        SequenceMedia& _media;
+        bool _outermost = false;
+    };
+
     // === Lifecycle ===
     void Clear();
     void MarkAllUnused();
@@ -652,6 +685,9 @@ private:
 
     // Paths IsImageMissing() has already resolved and found nothing for.
     std::set<std::string> _missingImages;
+
+    // By resolved path. Set only while a KeepVideoReaderInfo lives.
+    std::optional<std::map<std::string, VideoReaderInfo>> _videoReaderInfo;
 
     mutable std::recursive_mutex _cacheMutex;
     std::mutex _imageLoadMutex;

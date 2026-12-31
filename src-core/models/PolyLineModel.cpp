@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include <algorithm>
+#include <bit>
 #include <glm/glm.hpp>
 #include <glm/gtx/matrix_transform_2d.hpp>
 #include <glm/gtx/rotate_vector.hpp>
@@ -183,7 +184,9 @@ int PolyLineModel::PlacedStringLength(int x) const
 
 void PolyLineModel::SetSegmentSize(int idx, int val)
 {
+    if (idx < 0 || idx >= (int)_polyLineSizes.size()) return;
     _polyLineSizes[idx] = val;
+    _autoDistributeLights = false; // evenly spread lights would overwrite the size
     IncrementChangeCount();
     AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE |
                 OutputModelManager::WORK_RELOAD_PROPERTYGRID, "PolyLineModel::SetSegmentSize");
@@ -261,6 +264,21 @@ void PolyLineModel::SwapStartEnd() {
 void PolyLineModel::SetNumStrings(int strings)
 {
     _strings = std::max(1, strings);
+}
+
+uint64_t PolyLineModel::HashUnsavedInputs() const
+{
+    // The offsets are never saved, and the sizes only when the lights aren't spread automatically.
+    uint64_t h = _autoDistributeLights;
+    for (int size : _polyLineSizes) {
+        h = HashMix(h, size);
+    }
+    for (const auto* offsets : { &_polyLeadOffset, &_polyTrailOffset }) {
+        for (float offset : *offsets) {
+            h = HashMix(h, std::bit_cast<uint32_t>(offset));
+        }
+    }
+    return h;
 }
 
 void PolyLineModel::InitModel()
@@ -400,6 +418,14 @@ void PolyLineModel::InitModel()
     float deltay = maxY - minY;
     float deltaz = maxZ - minZ;
 
+    // A line that is nearly level is drawn level. The points are in the model's
+    // own units and the layout multiplies them by the scale, so small point
+    // values with a large scale can be a tall model: one that is a layout unit
+    // or more in height is not level. With drops the model is drawn as tall as
+    // its longest drop whatever the scale, so there the point values decide.
+    const float layoutHeight = std::abs(deltay * screenLocation.GetScaleMatrix().y);
+    const bool nearlyLevel = std::abs(deltay) < 0.1f && (_maxH > 1 || layoutHeight < 1.0f);
+
     // normalize all points from 0.0 to 1.0 and create
     // a matrix for each line segment
     for (int i = 0; i < screenLocation.num_points - 1; ++i) {
@@ -412,7 +438,7 @@ void PolyLineModel::InitModel()
             x1p = (pPos[i].x - minX) / deltax;
             x2p = (pPos[i + 1].x - minX) / deltax;
         }
-        if (std::abs(deltay) < 0.1f) {
+        if (nearlyLevel) {
             y1p = 0.0f;
             y2p = 0.0f;
         } else {
@@ -482,7 +508,7 @@ void PolyLineModel::InitModel()
         stringStartNodes.resize(_strings);
         for (int i = 0; i < _strings; i++) {
             int startNode1based;
-            if (_hasIndivNodes) {
+            if (_hasIndivNodes && i < (int)_indivStartNodes.size()) {
                 startNode1based = _indivStartNodes[i];
             } else {
                 startNode1based = ComputeStringStartNode(i);
@@ -919,7 +945,7 @@ int PolyLineModel::NodesPerString(int string) const
         int startNode = _indivStartNodes[string];
         int endNode;
 
-        if (string == _strings - 1) {
+        if (string + 1 >= std::min(_strings, (int)_indivStartNodes.size())) {
             // Last string - goes to end of model
             // Calculate total nodes including drops
             int totalNodes = 0;

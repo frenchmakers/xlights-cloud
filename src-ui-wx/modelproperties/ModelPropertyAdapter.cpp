@@ -158,6 +158,7 @@ public:
             return false;
         }
         ModelDimmingCurveDialog dlg(propGrid);
+        dlg.SetTitle(wxString::Format(_("Dimming Curve - %s"), m_model->GetName()));
         auto di = m_model->GetDimmingInfo();
         if (di.empty()) {
             di["all"]["gamma"] = "1.0";
@@ -583,12 +584,12 @@ void ModelPropertyAdapter::AddProperties(wxPropertyGridInterface* grid, OutputMa
             _model.InitSuperStringColours();
         }
         auto& ssc2 = _model.GetSuperStringColours();
-        sp = grid->AppendIn(p, new wxIntProperty("Colours", "SuperStringColours", ssc2.size()));
+        sp = grid->AppendIn(p, new wxIntProperty("Colors", "SuperStringColours", ssc2.size()));
         sp->SetAttribute("Min", 1);
         sp->SetAttribute("Max", 32);
         sp->SetEditor("SpinCtrl");
         for (int j = 0; j < (int)ssc2.size(); ++j) {
-            grid->AppendIn(p, new wxColourProperty(wxString::Format("Colour %d", j + 1),
+            grid->AppendIn(p, new wxColourProperty(wxString::Format("Color %d", j + 1),
                 wxString::Format("SuperStringColour%d", j), xlColorToWxColour(ssc2[j])));
         }
     } else {

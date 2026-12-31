@@ -1844,6 +1844,11 @@ class SequencerViewModel {
             if opened, !forceRender, let fseqPath = FolderConfig.fseqPath(forXsq: path) {
                 fseqLoaded = document.tryLoadFseq(fseqPath: fseqPath, xsqPath: path)
             }
+            // Canvas mode renders over the frames in the fseq, so it needs them
+            // even when a render is coming.
+            if opened, !fseqLoaded, let fseqPath = FolderConfig.fseqPath(forXsq: path) {
+                _ = document.loadCanvasFrames(fseqPath: fseqPath)
+            }
             await self?.applyOpenResult(opened: opened, path: path, readOnly: readOnly, fseqLoaded: fseqLoaded)
         }
     }
@@ -2018,6 +2023,9 @@ class SequencerViewModel {
         let path = sandboxPath
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let ok = doc.openPackagedSequence(atPath: path)
+            if ok, let fseqPath = FolderConfig.fseqPath(forXsq: doc.currentSequencePath()) {
+                _ = doc.loadCanvasFrames(fseqPath: fseqPath)
+            }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.isExtractingPackage = false
@@ -2270,7 +2278,7 @@ class SequencerViewModel {
                                                         enforceWritable: true)
                     if !document.writeFseq(toPath: fseqPath) {
                         print("saveSequence: fseq write to \(fseqPath) failed; .xsq save still succeeded.")
-                        warningBannerMessage = Self.fseqWriteFailedMessage
+                        warningBannerMessage = fseqNotWrittenMessage(fseqPath)
                     } else {
                         // Success path — clear any stale banner from
                         // a prior aborted save.
@@ -3559,7 +3567,9 @@ class SequencerViewModel {
     // MARK: - #6268 Song Structure Regions
 
     /// Pull the active view's regions + the view list from the bridge.
-    func reloadSongStructure() {
+    /// `ifChanged` leaves the ruler alone when they are the same: each new
+    /// revision builds it again.
+    func reloadSongStructure(ifChanged: Bool = false) {
         let raw = document.songStructureRegions()
         var out: [SongRegion] = []
         out.reserveCapacity(raw.count)
@@ -3571,9 +3581,12 @@ class SequencerViewModel {
             let color = (d["colorARGB"] as? NSNumber)?.uint32Value ?? 0x40808080
             out.append(SongRegion(id: id, startMS: s, endMS: e, name: name, colorARGB: color))
         }
+        let names = document.songStructureViewNames()
+        let active = document.songStructureActiveViewIndex()
+        if ifChanged && out == songRegions && names == songViewNames && active == songActiveViewIndex { return }
         songRegions = out
-        songViewNames = document.songStructureViewNames()
-        songActiveViewIndex = document.songStructureActiveViewIndex()
+        songViewNames = names
+        songActiveViewIndex = active
         songStructureRevision &+= 1
     }
 
@@ -4025,8 +4038,10 @@ class SequencerViewModel {
         "FSEQ not written — the full render didn't finish. Render All and save again to write it."
     private static let fseqSkippedMessage =
         "FSEQ not written — the render couldn't start. Render All and save again to write it."
+    private static let fseqCanvasMessage =
+        "The sequence is saved, but its FSEQ was left as it was. This canvas mode sequence draws on the frames in it, which aren't loaded or no longer fit. Open the sequence again to load them. If that doesn't help, restore the file or the old length, or delete the file to start from black."
     private static let fseqWriteFailedMessage =
-        "The sequence is saved, but its FSEQ couldn't be written. Check that the FSEQ folder is still available, then save again."
+        "The sequence is saved, but its FSEQ couldn't be written. Check that the FSEQ folder is still available and that there is enough free storage, then save again."
 
     private static let fseqClosedMessage =
         "The sequence is saved. Its FSEQ was not written because the sequence was closed before the render finished."
@@ -4037,6 +4052,15 @@ class SequencerViewModel {
         guard pendingFseqPath != nil else { return }
         pendingFseqPath = nil
         warningBannerMessage = message
+    }
+
+    private func fseqNotWrittenMessage(_ fseqPath: String) -> String {
+        guard document.keepsCanvasFseq(atPath: fseqPath) else { return Self.fseqWriteFailedMessage }
+        let source = document.canvasFramesPath()
+        if source.isEmpty || source == fseqPath { return Self.fseqCanvasMessage }
+        // Saved under a new name: opening it again would not find the frames.
+        let name = (source as NSString).lastPathComponent
+        return "The sequence is saved, but no FSEQ was written for it. This canvas mode sequence draws on the frames in \(name), which aren't loaded or no longer fit. Restore that file, open the original sequence and use Save As again, or delete the file to start from black."
     }
 
     /// Write the fseq a save had to skip, now that the render is complete.
@@ -4067,7 +4091,7 @@ class SequencerViewModel {
         _ = XLSequenceDocument.obtainAccess(toPath: fseqPath, enforceWritable: true)
         if !document.writeFseq(toPath: fseqPath) {
             print("writePendingFseq: fseq write to \(fseqPath) failed")
-            warningBannerMessage = Self.fseqWriteFailedMessage
+            warningBannerMessage = fseqNotWrittenMessage(fseqPath)
         } else {
             KeepAwake.set(.rendered, false)
         }
@@ -4209,6 +4233,9 @@ class SequencerViewModel {
             // for this queue. The previous render stops first, as preparing can
             // resize a group it is using.
             let prepared = doc.abortRenderAndWait(5.0) && DispatchQueue.main.sync { doc.prepareGroupsForRender() }
+            // A canvas mode sequence can't draw over what a stopped render has drawn
+            // already. Not when cancelled: another sequence can be opening then.
+            if prepared && token.isPending { doc.reloadLostCanvasFrames() }
             let started = prepared && doc.renderAll()
             if token.finish() {
                 // Cancelled while it was being set up. The canceller's abort
@@ -4627,7 +4654,10 @@ class SequencerViewModel {
     /// write happens outside the usual per-setting `setSettingValue`
     /// path — e.g. applying a saved palette file replaces all 8
     /// `C_BUTTON_Palette*` at once on the native side.
+    /// The effect may also have another type now (linked to a symbol,
+    /// converted, or either undone), so the names and the panel follow too.
     func refreshSelectedEffectSettings() {
+        refreshSelectedEffectTypes()
         guard let sel = selectedEffect else { return }
         var merged: [String: String] = [:]
         let settings = document.effectSettings(forRow: Int32(sel.rowIndex),
@@ -4638,6 +4668,24 @@ class SequencerViewModel {
         for (k, v) in palette { merged[k] = v }
         selectedEffectSettings = merged
         renderEffectAndTrack(rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
+    }
+
+    private func refreshSelectedEffectTypes() {
+        func current(_ s: EffectSelection) -> EffectSelection {
+            let name = document.effectName(forRow: Int32(s.rowIndex), at: Int32(s.effectIndex))
+            guard !name.isEmpty, name != s.name else { return s }
+            return EffectSelection(rowIndex: s.rowIndex, effectIndex: s.effectIndex,
+                                   name: name, startTimeMS: s.startTimeMS, endTimeMS: s.endTimeMS)
+        }
+        let all = Set(selectedEffects.map(current))
+        if all != selectedEffects { selectedEffects = all }
+        if let sel = selectedEffect {
+            let now = current(sel)
+            if now != sel {
+                selectedEffect = now
+                selectedEffectMetadata = loadEffectMetadata(now.name)
+            }
+        }
     }
 
     /// Reset the selected effect's settings panel back to the effect's
@@ -4813,7 +4861,7 @@ class SequencerViewModel {
 
     // MARK: - Metadata Loading
 
-    private func loadEffectMetadata(_ effectName: String) -> EffectMetadata? {
+    func loadEffectMetadata(_ effectName: String) -> EffectMetadata? {
         if let cached = metadataCache[effectName] { return cached }
         let json = document.metadataJson(forEffectNamed: effectName)
         guard let md = parseEffectMetadata(json) else { return nil }
@@ -4837,6 +4885,18 @@ class SequencerViewModel {
             return cached
         }
         return defaultValue
+    }
+
+    static let stateDefinitionKey = "E_CHOICE_State_StateDefinition"
+    static let stateNameKey = "E_CHOICE_State_State"
+
+    /// The states of the definition the selected State effect uses,
+    /// with <ALL> first. The "states" dynamic source lists definitions.
+    func stateNamesForSelectedEffect() -> [String] {
+        guard let sel = selectedEffect else { return [] }
+        return document.stateNames(
+            forRow: Int32(sel.rowIndex),
+            definition: settingValue(forKey: Self.stateDefinitionKey, defaultValue: ""))
     }
 
     /// Resolve a JSON metadata `dynamicOptions` source to an option list.
@@ -4881,6 +4941,8 @@ class SequencerViewModel {
             return document.faces(forRow: row, at: idx)
         case "modelNodeNames":
             return document.modelNodeNames(forRow: row, at: idx)
+        case "elementsWithEffects":
+            return document.elementNamesWithEffects(forRow: row)
         case "goboSlots1", "goboSlots2":
             // the Moving Head Beam tab's gobo choice: slot names of that wheel
             return document.goboSlotNames(forRow: row, wheel: source == "goboSlots1" ? 0 : 1)
@@ -4936,6 +4998,15 @@ class SequencerViewModel {
         }
 
         if changed {
+            if key == Self.stateDefinitionKey && sel.name == "State" {
+                // As desktop's StatePanel::PopulateStates: a state the new
+                // definition doesn't have becomes <ALL>. Its undo lands in
+                // the same run-loop undo group.
+                let state = settingValue(forKey: Self.stateNameKey, defaultValue: "")
+                setSettingValue(document.state(state, forDefinition: value,
+                                               onRow: Int32(sel.rowIndex)),
+                                forKey: Self.stateNameKey)
+            }
             if key == "E_CHECKBOX_MHLinkToNext" && sel.name == "Moving Head" {
                 // Link is a destructive rewrite of the head settings —
                 // it strips whatever was driving Pan/Tilt — so the
@@ -5190,6 +5261,21 @@ class SequencerViewModel {
                 prevValues.append(Prev(rowIndex: sel.rowIndex,
                                         effectIndex: sel.effectIndex,
                                         key: key, value: prev))
+                if key == Self.stateDefinitionKey && sel.name == "State" {
+                    let state = document.effectSettingValue(forKey: Self.stateNameKey,
+                                                            inRow: Int32(sel.rowIndex),
+                                                            at: Int32(sel.effectIndex))
+                    let kept = document.state(state, forDefinition: value,
+                                              onRow: Int32(sel.rowIndex))
+                    if kept != state,
+                       document.setEffectSettingValue(kept, forKey: Self.stateNameKey,
+                                                      inRow: Int32(sel.rowIndex),
+                                                      at: Int32(sel.effectIndex)) {
+                        prevValues.append(Prev(rowIndex: sel.rowIndex,
+                                                effectIndex: sel.effectIndex,
+                                                key: Self.stateNameKey, value: state))
+                    }
+                }
                 renderEffectAndTrack(rowIndex: sel.rowIndex,
                                      effectIndex: sel.effectIndex)
                 changedCount += 1
@@ -6080,12 +6166,13 @@ class SequencerViewModel {
         inspectorRevision &+= 1
     }
 
-    /// B15: randomise every `E_*` setting on each selected effect by
+    /// B15: randomise the `E_*` settings on each selected effect by
     /// walking the effect's metadata and picking a random value in
     /// range per control type. Sliders / spinners pick an int in
     /// [min, max]; choices pick a random option; checkboxes flip a
     /// 50/50 coin. Each selected effect gets independent random
-    /// values. Preserves palette + shared panels.
+    /// values. Preserves palette + shared panels, and settings without a
+    /// random value (text, files, fonts).
     func randomizeSelectedEffects() {
         let targets: [EffectSelection]
         if selectedEffects.count > 1 {
@@ -6102,8 +6189,8 @@ class SequencerViewModel {
         }
         undoManager.endUndoGrouping()
         undoManager.setActionName(targets.count > 1
-                                   ? "Randomise \(targets.count) Effects"
-                                   : "Randomise Effect")
+                                   ? "Randomize \(targets.count) Effects"
+                                   : "Randomize Effect")
         refreshSelectedEffectSettings()
     }
 
@@ -6140,8 +6227,8 @@ class SequencerViewModel {
     }
 
     /// Walk `metadata` and produce a new settings list with random
-    /// values for every `E_*` property. Entries outside the effect's
-    /// metadata (B_ / T_ / X_) are preserved from `current`. When
+    /// values for the `E_*` properties that can have one. All other
+    /// entries (B_ / T_ / X_, text, files) are kept from `current`. When
     /// `metadata` is nil, the input is returned unchanged so the
     /// caller's undo / snapshot logic still exercises the same code
     /// path.
@@ -6149,21 +6236,23 @@ class SequencerViewModel {
         current: [(key: String, value: String)],
         metadata: EffectMetadata?
     ) -> [(key: String, value: String)] {
-        var out = current
-        // Drop every existing E_* entry; we'll rebuild from metadata.
-        out.removeAll { $0.key.hasPrefix("E_") }
-        guard let md = metadata else { return out }
+        guard let md = metadata else { return current }
         let prefix = md.settingKeyPrefix
         // Only randomise E-prefixed panels; shared panels have B_/T_/C_.
-        guard prefix == "E_" else { return out }
+        guard prefix == "E_" else { return current }
+        var random: [(key: String, value: String)] = []
+        var replaced: Set<String> = []
         let props = md.properties ?? []
         for prop in props {
             guard prop.isForIPad else { continue }
             let key = prop.settingKey(prefix: prefix)
             guard let randomValue = randomValueFor(property: prop) else { continue }
-            out.append((key: key, value: randomValue))
+            random.append((key: key, value: randomValue))
+            replaced.insert(key)
+            // A value curve would override the new value of its slider.
+            replaced.insert(prop.valueCurveKey(prefix: prefix))
         }
-        return out
+        return current.filter { !replaced.contains($0.key) } + random
     }
 
     /// Pick a single random value appropriate for `prop.controlType`.
@@ -6251,9 +6340,8 @@ class SequencerViewModel {
     }
 
     /// AI-driven lyric timing track. Fires off SFSpeech (or whichever
-    /// service is configured) on a background queue, prefers the
-    /// HTDemucs vocals stem when it's been computed, and on success
-    /// creates a populated timing track named "AutoGen" (uniquified
+    /// service is configured) on a background queue against the audio
+    /// track selected in the waveform, and on success creates a populated timing track named "AutoGen" (uniquified
     /// by the bridge if there's a collision).
     ///
     /// `serviceName` picks which SPEECH2TEXT-capable service to use.
@@ -6544,7 +6632,7 @@ class SequencerViewModel {
     /// Desktop composes the random effect from its wx panels
     /// (`CreateEffectStringRandom`), which don't exist here; the
     /// equivalent is this app's own metadata-driven randomiser, already
-    /// proven by the Randomise Settings command.
+    /// proven by the Randomize Settings command.
     @discardableResult
     func createRandomEffectsInCellRange() -> Int {
         guard let range = cellRange else { return 0 }
@@ -10491,8 +10579,10 @@ class SequencerViewModel {
                                            settings: before.settings,
                                            palette: before.palette,
                                            symbolId: before.symbolId)
+            vm.renderEffectAndTrack(rowIndex: Int(before.row), effectIndex: Int(before.idx))
             vm.reloadRows()
             vm.refreshSelectedEffectSettings()
+            vm.inspectorRevision &+= 1
         }
     }
 
@@ -10523,16 +10613,24 @@ class SequencerViewModel {
         undoManager.beginUndoGrouping()
         var n = 0
         for sel in targets {
-            if performCoreUndoableEdit(actionName, {
+            let render: (SequencerViewModel) -> Void = {
+                $0.renderEffectAndTrack(rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
+            }
+            if performCoreUndoableEdit(actionName, refresh: render, {
                 document.linkEffect(inRow: Int32(sel.rowIndex),
                                     at: Int32(sel.effectIndex),
                                     toSymbolId: symbolId)
             }) {
+                render(self)
                 n += 1
             }
         }
         undoManager.endUndoGrouping()
-        if n > 0 { reloadRows(); refreshSelectedEffectSettings() }
+        if n > 0 {
+            reloadRows()
+            refreshSelectedEffectSettings()
+            inspectorRevision &+= 1
+        }
         return n
     }
 

@@ -104,7 +104,7 @@ struct MemoryLimitOverride {
     explicit MemoryLimitOverride(long mb) { RenderEngine::SetMemoryLimitOverrideMB(mb); }
     ~MemoryLimitOverride() {
         RenderEngine::SetMemoryLimitOverrideMB(-1);
-        RenderEngine::ClearMemoryWarningForTests();
+        RenderEngine::EndMemoryWarning();
     }
     MemoryLimitOverride(const MemoryLimitOverride&) = delete;
     MemoryLimitOverride& operator=(const MemoryLimitOverride&) = delete;
@@ -240,6 +240,232 @@ TEST_CASE("Only a full unrestricted clear swaps file-backed data for empty stora
         CHECK(show.result.rgb(4, 2) == kOld);
         CHECK(show.result.rgb(4, 3) == kGreen);
     }
+}
+#endif
+
+#ifdef __APPLE__
+namespace {
+
+constexpr int kBigNodes = 22000; // 66000 channels, enough for a row to write directly
+
+std::string BigMatrix(const std::string& name, int startChannel, const std::string& inner = "", int nodes = kBigNodes) {
+    return "<model name=\"" + name + "\" DisplayAs=\"Matrix\" StartChannel=\"" + std::to_string(startChannel) +
+           "\" NumStrings=\"1\" NodesPerString=\"" + std::to_string(nodes) + "\" StrandsPerString=\"100\" StringType=\"RGB Nodes\">" + inner + "</model>";
+}
+
+EffectSpec BigBars(const std::string& model, int startMs = 0, int endMs = 1000) {
+    return Eff(model, 0, "Bars", startMs, endMs, Pal("#FF8020", "#10C0F0"), "E_SLIDER_Bars_BarCount=3");
+}
+
+struct FileBacked {
+    FileBacked() {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetBlockSizeLimitForTesting(1200000);
+    }
+    ~FileBacked() {
+        SequenceData::SetFileBackedForTesting(false);
+        SequenceData::SetBlockSizeLimitForTesting(0);
+        SequenceData::FailTempFilesForTesting(-1, -1);
+        SequenceData::FailDirectWritesForTesting(-1);
+    }
+};
+
+size_t LitBytes(const Rendered& r) {
+    size_t n = 0;
+    for (const auto& f : r.data) {
+        n += f.size() - std::count(f.begin(), f.end(), 0);
+    }
+    return n;
+}
+
+// Renders the show from file-backed data and checks it against a render in memory.
+// Returns how many frames were written directly.
+uint64_t DirectWritesMatchingMemory(const ShowSpec& spec) {
+    const Rendered memory = Render(spec);
+    REQUIRE(memory.rendered);
+    REQUIRE(LitBytes(memory) > 0);
+    FileBacked fileBacked;
+    const auto writes = SequenceData::directWrites.load();
+    const Rendered direct = Render(spec);
+    REQUIRE(direct.rendered);
+    CHECK((direct.data == memory.data));
+    return SequenceData::directWrites.load() - writes;
+}
+
+void FullRender(Show& show) {
+    auto* eng = show.ctx->_renderEngine.get();
+    auto& sd = show.ctx->_seqData;
+    eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), {}, 0, (int)sd.NumFrames() - 1, nullptr, true, [](bool) {});
+    REQUIRE(WaitDone(*show.ctx));
+}
+
+} // namespace
+
+TEST_CASE("Big rows write file-backed frames directly with the same output", "[render2][engine][direct]") {
+    // A, B and C meet in the middle of pages, S shares one with C, and no model
+    // owns the channels between S and Last.
+    ShowSpec spec;
+    const std::string curve = GENERATE("", R"(<dimmingCurve><all gamma="2.2" brightness="-10"/></dimmingCurve>)");
+    spec.models = BigMatrix("A", 5, curve) + BigMatrix("B", 66005, curve) + BigMatrix("C", 132005, curve) + SingleLine("S", 198005, 40) +
+                  SingleLine("Last", 199001, 2);
+    spec.modelElements = { "A", "B", "C", "S", "Last" };
+    spec.effects = { BigBars("A"), BigBars("B", 0, 700), BigBars("C", 300, 1000), Eff("S", 0, "On", 0, 1000, Pal("#FFFFFF")),
+                     Eff("Last", 0, "On", 0, 1000, Pal("#00FF00")) };
+    spec.modelBlending = GENERATE(true, false);
+    INFO("blending " << spec.modelBlending << " curve " << !curve.empty());
+    CHECK(DirectWritesMatchingMemory(spec) >= 20 + 14 + 14);
+}
+
+TEST_CASE("A row over a directly written one blends with it", "[render2][engine][direct]") {
+    ShowSpec spec;
+    spec.models = BigMatrix("A", 5) + SingleLine("S", 66005, 10);
+    spec.groups = R"(<modelGroup name="G" models="A,S"/>)";
+    spec.modelElements = { "A", "S", "G" };
+    spec.effects = { BigBars("A"), Eff("G", 0, "On", 200, 600, Pal("#0000FF"), "T_SLIDER_EffectLayerMix=50") };
+    CHECK(DirectWritesMatchingMemory(spec) == 20);
+}
+
+TEST_CASE("Rows that share or read back their channels are not written directly", "[render2][engine][direct]") {
+    ShowSpec spec;
+    spec.models = BigMatrix("A", 5);
+    spec.modelElements = { "A" };
+    spec.effects = { BigBars("A") };
+
+    SECTION("a row over an earlier one") {
+        spec.models = SingleLine("S", 2000, 10) + BigMatrix("A", 5);
+        spec.modelElements = { "S", "A" };
+        spec.effects.push_back(Eff("S", 0, "On", 0, 1000, Pal("#00FF00")));
+    }
+    SECTION("a group") {
+        spec.models += SingleLine("S", 66005, 10);
+        spec.groups = R"(<modelGroup name="G" models="A,S"/>)";
+        spec.modelElements = { "G" };
+        spec.effects = { BigBars("G") };
+    }
+    SECTION("a model with a gap another one is in") {
+        spec.models = R"(<model name="A" DisplayAs="Matrix" StartChannel="1" NumStrings="2" NodesPerString="11000" StrandsPerString="50" StringType="RGB Nodes" Advanced="1" String1="1" String2="33101"/>)" +
+                      SingleLine("S", 33010, 10);
+        spec.modelElements = { "A", "S" };
+        spec.effects.push_back(Eff("S", 0, "On", 0, 1000, Pal("#00FF00")));
+    }
+    SECTION("a model that is not big enough") {
+        spec.models = BigMatrix("A", 5, "", 21800);
+    }
+    CHECK(DirectWritesMatchingMemory(spec) == 0);
+}
+
+TEST_CASE("Rows with submodel, strand or node effects are not written directly", "[render2][engine][direct]") {
+    ShowSpec spec;
+    spec.models = BigMatrix("A", 5, R"(<subModel name="s" layout="horizontal" type="ranges" bufferstyle="Default" line0="1-5000"/>)");
+    spec.modelElements = { "A" };
+    spec.effects = { BigBars("A") };
+    std::string open, close;
+    SECTION("submodel") {
+        open = R"(<SubModelEffectLayer name="s">)";
+        close = "</SubModelEffectLayer>";
+    }
+    SECTION("strand") {
+        open = R"(<Strand index="1">)";
+        close = "</Strand>";
+    }
+    SECTION("node") {
+        open = R"(<Strand index="0"><Node index="2">)";
+        close = "</Node></Strand>";
+    }
+    // the same effect again, on part of the model
+    std::string xsq = BuildXsq(spec);
+    const std::string layer = "<EffectLayer>";
+    const size_t start = xsq.find(layer) + layer.size();
+    const size_t end = xsq.find("</EffectLayer>", start);
+    REQUIRE(end != std::string::npos);
+    xsq.insert(xsq.find("</Element>", end), open + xsq.substr(start, end - start) + close);
+
+    Show memory(spec, xsq);
+    REQUIRE(memory.result.rendered);
+    REQUIRE_FALSE((memory.result.data == Render(spec).data));
+    FileBacked fileBacked;
+    const auto writes = SequenceData::directWrites.load();
+    Show file(spec, xsq);
+    REQUIRE(file.result.rendered);
+    CHECK((file.result.data == memory.result.data));
+    CHECK(SequenceData::directWrites.load() == writes);
+}
+
+TEST_CASE("Only a render that swapped the storage writes directly", "[render2][engine][direct]") {
+    ShowSpec spec;
+    spec.models = BigMatrix("A", 5) + SingleLine("S", 66005, 10);
+    spec.modelElements = { "A", "S" };
+    spec.effects = { BigBars("A"), Eff("S", 0, "On", 0, 1000, Pal("#00FF00")) };
+    Show memory(spec);
+    REQUIRE(memory.result.rendered);
+    FileBacked fileBacked;
+    Show show(spec);
+    REQUIRE(show.result.rendered);
+    REQUIRE((show.result.data == memory.result.data));
+    const auto writes = SequenceData::directWrites.load();
+
+    SECTION("not a frame range") {
+        for (Show* s : { &memory, &show }) {
+            auto* eng = s->ctx->_renderEngine.get();
+            FillAll(s->ctx->_seqData, 0x11);
+            eng->Render(s->ctx->_sequenceElements, s->ctx->_seqData, eng->GetRenderTree().GetModels(), {}, 3, 12, nullptr, true, [](bool) {});
+            REQUIRE(WaitDone(*s->ctx));
+        }
+        CHECK(SequenceData::directWrites.load() == writes);
+    }
+    SECTION("not without a clear") {
+        for (Show* s : { &memory, &show }) {
+            auto* eng = s->ctx->_renderEngine.get();
+            FillAll(s->ctx->_seqData, 0x11);
+            eng->Render(s->ctx->_sequenceElements, s->ctx->_seqData, eng->GetRenderTree().GetModels(), {}, 0, 19, nullptr, false, [](bool) {});
+            REQUIRE(WaitDone(*s->ctx));
+        }
+        CHECK(SequenceData::directWrites.load() == writes);
+    }
+    SECTION("not when there was no file to swap in") {
+        FillAll(show.ctx->_seqData, 0x11);
+        SequenceData::FailTempFilesForTesting(0, -1);
+        FullRender(show);
+        CHECK(SequenceData::directWrites.load() == writes);
+    }
+    SECTION("an edit, then a full render that drops the old output") {
+        for (Show* s : { &memory, &show }) {
+            Effect* e = FirstEffect(*s->ctx, "A");
+            e->SetPalette("C_BUTTON_Palette1=#0000FF,C_CHECKBOX_Palette1=1");
+            ResetDirty(*s->ctx);
+            s->ctx->RenderEffectForModel("A", 0, 400, false);
+            REQUIRE(WaitDone(*s->ctx));
+            s->Capture();
+        }
+        CHECK(SequenceData::directWrites.load() == writes);
+        CHECK((show.result.data == memory.result.data));
+        for (Show* s : { &memory, &show }) {
+            FirstEffect(*s->ctx, "A")->SetEndTimeMS(500);
+            FullRender(*s);
+        }
+        CHECK(SequenceData::directWrites.load() == writes + 10);
+    }
+    memory.Capture();
+    show.Capture();
+    CHECK((show.result.data == memory.result.data));
+}
+
+TEST_CASE("A failed direct write leaves the output as it was", "[render2][engine][direct]") {
+    // With a dimming curve, taking a frame's colours a second time would dim them twice.
+    ShowSpec spec;
+    spec.models = BigMatrix("A", 5, R"(<dimmingCurve><all gamma="2.2" brightness="-10"/></dimmingCurve>)");
+    spec.modelElements = { "A" };
+    spec.effects = { BigBars("A") };
+    const Rendered memory = Render(spec);
+    REQUIRE(memory.rendered);
+    const int good = GENERATE(0, 7);
+    FileBacked fileBacked;
+    SequenceData::FailDirectWritesForTesting(good);
+    const auto writes = SequenceData::directWrites.load();
+    const Rendered direct = Render(spec);
+    REQUIRE(direct.rendered);
+    CHECK((direct.data == memory.data));
+    CHECK(SequenceData::directWrites.load() == writes + good);
 }
 #endif
 
@@ -434,6 +660,193 @@ TEST_CASE("RenderDirtyModels renders only the changed model and range", "[render
     }
 }
 
+namespace {
+// Stops every render the moment it is asked whether that is done.
+struct StoppingContext : HeadlessRenderContext {
+    bool stop = false;
+    bool IsRenderDone() override {
+        if (stop && _renderEngine) {
+            for (RenderProgressInfo* r : _renderEngine->GetRenderProgressInfo()) r->abortRequested = true;
+        }
+        return HeadlessRenderContext::IsRenderDone();
+    }
+};
+} // namespace
+
+TEST_CASE("A full render that was stopped leaves the frames older than the layout", "[render2][engine]") {
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    StoppingContext ctx;
+    REQUIRE(ctx.LoadShowFolder(show.dir.path.string()));
+    REQUIRE(ctx.OpenSequence(show.xsqPath));
+    REQUIRE(ctx.RenderAndWait(60000));
+    auto& sd = ctx._seqData;
+    sd.SetLayoutIsNewer(true);
+    ctx.stop = true;
+    CHECK_FALSE(ctx.RenderAndWait(60000));
+    CHECK(sd.LayoutIsNewer());
+    ctx.stop = false;
+    REQUIRE(ctx.RenderAndWait(60000));
+    CHECK_FALSE(sd.LayoutIsNewer());
+}
+
+TEST_CASE("A layout edit made while a full render runs is newer than its frames", "[render2][engine]") {
+    SequenceData sd;
+    sd.SetLayoutIsNewer(true);
+    const uint32_t atStart = sd.LayoutEdits();
+    sd.SetLayoutIsNewer(true);
+    sd.RenderedLayoutEdits(atStart);
+    CHECK(sd.LayoutIsNewer());
+    sd.RenderedLayoutEdits(sd.LayoutEdits());
+    CHECK_FALSE(sd.LayoutIsNewer());
+    sd.RenderedLayoutEdits(atStart); // an older one that ends later
+    CHECK_FALSE(sd.LayoutIsNewer());
+}
+
+TEST_CASE("Only a full render brings the frames up to a newer layout", "[render2][engine]") {
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    auto& sd = show.ctx->_seqData;
+    CHECK_FALSE(sd.LayoutIsNewer());
+    sd.SetLayoutIsNewer(true);
+    show.ctx->RenderEffectForModel("A", 0, 1000000, true);
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK(sd.LayoutIsNewer());
+
+    // A time range that happens to be the whole sequence, as RenderTimeSlice renders it.
+    auto* eng = show.ctx->_renderEngine.get();
+    eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), {}, 0, (int)sd.NumFrames() - 1, nullptr, true, [](bool) {});
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK(sd.LayoutIsNewer());
+
+    REQUIRE(show.ctx->RenderAndWait(60000));
+    CHECK_FALSE(sd.LayoutIsNewer());
+}
+
+#ifdef USE_MMAP_BLOCKS
+TEST_CASE("Nothing is rendered when its frames could fill the storage", "[render2][engine][freestorage]") {
+    struct Reset {
+        ~Reset() {
+            SequenceData::SetFileBackedForTesting(false);
+            SequenceData::SetFreeStorageForTesting(-1);
+        }
+    } reset;
+    SequenceData::SetFileBackedForTesting(true);
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    auto& sd = show.ctx->_seqData;
+    auto* eng = show.ctx->_renderEngine.get();
+    ResetDirty(*show.ctx);
+    // New files, so that every frame needs storage again.
+    REQUIRE(sd.ZeroFileBackedBlocks());
+    std::vector<SequenceData::Storage> told;
+    eng->SetOnStorageShort([&](const SequenceData::Storage& s) { told.push_back(s); });
+    SequenceData::SetFreeStorageForTesting(0);
+
+    SECTION("an edit") {
+        show.ctx->RenderEffectForModel("A", 0, 1000, false);
+        CHECK(show.ctx->IsRenderDone());
+        REQUIRE(told.size() == 1);
+        CHECK(told[0].needed > 0);
+        CHECK(told[0].available == 0);
+        show.Capture();
+        CHECK(show.result.rgb(5, 0) == Rgb{ 0, 0, 0 });
+        CHECK(show.ctx->RowsLeftOutOfRender() == std::vector<std::string>{ "A" });
+
+        SequenceData::SetFreeStorageForTesting(100000000);
+        show.ctx->RenderEffectForModel("A", 0, 1000, false);
+        REQUIRE(WaitDone(*show.ctx));
+        CHECK(told.size() == 1);
+        CHECK(show.ctx->RowsLeftOutOfRender().empty());
+        show.Capture();
+        CHECK(show.result.rgb(5, 0) == kRed);
+    }
+    SECTION("the models an edit made dirty") {
+        FirstEffect(*show.ctx, "A")->SetPalette("C_BUTTON_Palette1=#0000FF,C_CHECKBOX_Palette1=1");
+        eng->RenderDirtyModels(show.ctx->_sequenceElements, sd, false, show.ctx->modelsChangeCount);
+        CHECK(show.ctx->IsRenderDone());
+        CHECK(told.size() == 1);
+        // left out, not waiting
+        int st, ed;
+        show.ctx->_sequenceElements.GetElement("A")->GetDirtyRange(st, ed);
+        CHECK(st == -1);
+        CHECK(show.ctx->RowsLeftOutOfRender() == std::vector<std::string>{ "A" });
+        show.Capture();
+        CHECK(show.result.rgb(5, 0) == Rgb{ 0, 0, 0 });
+    }
+    SECTION("a short edit of a row that is dirty from end to end") {
+        const uint64_t frame = sd.StorageToWrite(5, 5).needed;
+        REQUIRE(frame > 0);
+        REQUIRE(sd.StorageToWrite(0, 19).needed > frame * 2);
+        FirstEffect(*show.ctx, "A")->SetPalette("C_BUTTON_Palette1=#0000FF,C_CHECKBOX_Palette1=1");
+        SequenceData::SetFreeStorageForTesting(frame * 2);
+        show.ctx->RenderEffectForModel("A", 250, 250, false);
+        CHECK(show.ctx->IsRenderDone());
+        REQUIRE(told.size() == 1);
+        CHECK(told[0].needed > frame * 2);
+    }
+    SECTION("an edit while other renders have yet to write their frames") {
+        // twenty frames; the edit takes 5 to 9
+        const uint64_t edit = sd.StorageToWrite(5, 9).needed;
+        REQUIRE(edit > 0);
+        ResetDirty(*show.ctx);
+        auto fits = [&](uint64_t free) {
+            SequenceData::SetFreeStorageForTesting((int64_t)free);
+            return eng->HasStorageFor(show.ctx->_sequenceElements, sd, {}, nullptr, 5, 9);
+        };
+        CHECK(fits(edit));
+        CHECK_FALSE(fits(edit - 1));
+
+        auto& batches = eng->GetRenderProgressInfo();
+        REQUIRE(batches.empty());
+        std::list<RenderProgressInfo> others;
+        auto start = [&](int first, int last) -> RenderProgressInfo& {
+            auto& b = others.emplace_back([](bool) {});
+            b.seqData = &sd;
+            b.firstWritten = first;
+            b.lastWritten = last;
+            batches.push_back(&b);
+            return b;
+        };
+        auto& same = start(6, 8);
+        CHECK(fits(edit)); // the same frames
+        auto& next = start(8, 14);
+        CHECK_FALSE(fits(edit * 2 - 1)); // 10 to 14 more
+        CHECK(fits(edit * 2));
+        auto& again = start(10, 14);
+        CHECK(fits(edit * 2)); // counted once
+        next.completed.store(true);
+        again.abortRequested.store(true);
+        CHECK(fits(edit)); // done or stopped
+        (void)same;
+        batches.clear();
+    }
+    SECTION("a render keeps the storage for all it will write") {
+        FirstEffect(*show.ctx, "A")->SetPalette("C_BUTTON_Palette1=#0000FF,C_CHECKBOX_Palette1=1");
+        SequenceData::SetFreeStorageForTesting(100000000);
+        show.ctx->RenderEffectForModel("A", 250, 250, false);
+        REQUIRE_FALSE(eng->GetRenderProgressInfo().empty());
+        const RenderProgressInfo* rpi = eng->GetRenderProgressInfo().back();
+        CHECK(rpi->startFrame > 0);
+        CHECK(rpi->firstWritten == 0); // dirty from end to end
+        CHECK(rpi->lastWritten == 19);
+        REQUIRE(WaitDone(*show.ctx));
+    }
+    SECTION("a headless render") {
+        CHECK_FALSE(show.ctx->RenderAndWait(60000));
+        CHECK_FALSE(show.ctx->StorageProblem().empty());
+        show.Capture();
+        CHECK(show.result.rgb(5, 0) == Rgb{ 0, 0, 0 });
+
+        SequenceData::SetFreeStorageForTesting(100000000);
+        CHECK(show.ctx->RenderAndWait(60000));
+        CHECK(show.ctx->StorageProblem().empty());
+        show.Capture();
+        CHECK(show.result.rgb(5, 0) == kRed);
+    }
+}
+#endif
+
 TEST_CASE("ExportModelData copies one model's channels", "[render2][engine]") {
     Show show(TwoModels());
     REQUIRE(show.result.rendered);
@@ -525,6 +938,29 @@ TEST_CASE("Rendering a group's member alone gives the group's colour on its node
     REQUIRE(WaitDone(*show.ctx));
     show.Capture();
     for (unsigned n = 0; n < 4; ++n) CHECK(show.result.rgb(10, n) == kRed);
+}
+
+TEST_CASE("A render batch is stopped when it was aborted or never began, not when rows were left out", "[render2][engine]") {
+    RenderProgressInfo pi([](bool) {});
+    pi.totalJobs = 3;
+    CHECK_FALSE(pi.IsStopped());
+    CHECK_FALSE(pi.IsIncomplete());
+
+    // the other rows were rendered
+    pi.setupFailed.store(true);
+    CHECK_FALSE(pi.IsStopped());
+    CHECK(pi.IsIncomplete());
+
+    // the setup failed before it had any job
+    pi.totalJobs = 0;
+    CHECK(pi.IsStopped());
+
+    pi.setupFailed.store(false);
+    CHECK_FALSE(pi.IsStopped());
+    pi.totalJobs = 3;
+    pi.abortRequested.store(true);
+    CHECK(pi.IsStopped());
+    CHECK(pi.IsIncomplete());
 }
 
 TEST_CASE("Aborting a long render stops it and leaves the engine usable", "[render2][engine]") {
@@ -838,6 +1274,8 @@ TEST_CASE("A row whose render job can't be built lets go of its element and the 
     // Finishes, but is not reported as a complete render.
     CHECK_FALSE(ctx.RenderAndWait(60000));
     REQUIRE(ctx.IsRenderDone());
+    // Nor as a stopped one, whose frames are never saved.
+    CHECK_FALSE(ctx.RenderStopped());
     CHECK(ctx.thrown == 1);
     CHECK(ctx.RowsLeftOutOfRender() == std::vector<std::string>{ "R0" });
     seqauto_test::TestHost host(ctx);
@@ -893,6 +1331,49 @@ TEST_CASE("Reallocating the sequence data tells the host its frames are blank", 
     ctx.OnSequenceSettingsChanged(true, false);
     CHECK(ctx._seqData.NumFrames() == 40);
     CHECK(ctx.reinits == afterOpen + 1);
+}
+
+TEST_CASE("A channel count that isn't a multiple of four doesn't reallocate the sequence data", "[render2][engine]") {
+    ShowSpec s;
+    s.models = Matrix("M", 1, 1, 50); // 150 channels
+    s.durationMs = 1000;
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.loaded);
+    ReinitCountingContext ctx;
+    REQUIRE(ctx.LoadShowFolder(show.dir.path.string()));
+    REQUIRE(ctx.OpenSequence(show.xsqPath));
+    REQUIRE(ctx._seqData.NumChannels() == 152);
+    const int afterOpen = ctx.reinits;
+    ctx._seqData[3][5] = 77;
+    ctx.EnsureSequenceDataSized();
+    CHECK(ctx.reinits == afterOpen);
+    CHECK(ctx._seqData[3][5] == 77);
+}
+
+TEST_CASE("Stopping renders leaves a batch that already finished alone", "[render2][engine]") {
+    ShowSpec s;
+    s.durationMs = 1000;
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    eng->BuildRenderTree(show.ctx->_sequenceElements, show.ctx->modelsChangeCount);
+    std::atomic<int> calls{ 0 };
+    std::atomic<bool> aborted{ false };
+    eng->Render(show.ctx->_sequenceElements, show.ctx->_seqData, eng->GetRenderTree().GetModels(), {}, 0,
+                (int)show.ctx->_seqData.NumFrames() - 1, nullptr, true, [&](bool a) { aborted = a; ++calls; });
+    bool completed = false;
+    for (int i = 0; i < 6000 && !completed; ++i) {
+        show.ctx->ForEachRenderProgress([&](RenderProgressInfo* rpi) { completed = rpi->completed.load(); });
+        if (!completed) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    REQUIRE(completed);
+    eng->SignalAbort();
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK(calls == 1);
+    CHECK_FALSE(aborted);
 }
 
 TEST_CASE("Show context resolves show and media relative paths", "[render2][engine]") {
@@ -1450,6 +1931,34 @@ TEST_CASE("SetColors skips reloading all-zero data into a layer that still holds
         CHECK(pb->IsLayerZeroLoaded(2));
         CHECK((StateOf(*pb, 2) == loaded));
     }
+}
+
+TEST_CASE("SetColors takes the caller's word that the input is zero", "[render2][engine][zeroload]") {
+    ZeroLoadFixture fx;
+    for (const char* model : { "M", "Rev", "X", "C" }) {
+        INFO(model);
+        auto pb = fx.Buffer(model);
+        const std::vector<uint8_t> lit(fx.zero.size(), 0x7F);
+        pb->SetColors(2, lit.data(), fx.numChannels);
+        // a layer that holds something else is still loaded
+        CHECK_FALSE(pb->SetColors(2, fx.zero.data(), fx.numChannels, true));
+        const LayerState zero = StateOf(*pb, 2);
+        CHECK((zero == fx.FreshLoad(model, 2, fx.zero, fx.numChannels)));
+        // lit input shows that a skip does not read it
+        CHECK(pb->SetColors(2, lit.data(), fx.numChannels, true));
+        CHECK((StateOf(*pb, 2) == zero));
+    }
+    auto pb = fx.Buffer("C");
+    pb->SetColors(2, fx.zero.data(), fx.numChannels);
+    REQUIRE(pb->IsLayerZeroLoaded(2));
+    // a file curve that maps the low inputs to 0 no longer gives black for zero
+    TempDir dir;
+    std::string body;
+    for (int x = 0; x < 256; ++x) {
+        body += std::to_string(x <= 200 ? 0 : std::min(255, (x - 200) * 5)) + "\n";
+    }
+    fx.M("C").SetDimmingInfo({ { "all", { { "filename", dir.Write("curve.txt", body) } } } });
+    CHECK_FALSE(pb->SetColors(2, fx.zero.data(), fx.numChannels, true));
 }
 
 TEST_CASE("SetColors reports a skip only when it left the layer as it was", "[render2][engine][zeroload]") {
@@ -2502,6 +3011,45 @@ TEST_CASE("A memory warning only stops a render that is over its own limit", "[r
     }
 }
 
+TEST_CASE("A host that can swap keeps its render when it is over the limit", "[render2][engine][memorywarning]") {
+    ShowSpec s;
+    s.models = SingleLine("M", 1, 2);
+    s.effects.push_back(Eff("M", 0, "On", 0, 100, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    auto& data = show.ctx->_seqData;
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    auto* m = dynamic_cast<ModelElement*>(show.ctx->_sequenceElements.GetElement("M"));
+    REQUIRE(m != nullptr);
+    MemoryLimitOverride memoryLimit(1); // always exceeded
+    const bool mayAbort = GENERATE(false, true);
+    INFO("mayAbort " << mayAbort);
+    FillAll(data, 0);
+    std::atomic<bool> aborted{ false };
+    {
+        std::unique_lock<std::recursive_timed_mutex> holdM(m->GetRenderLock());
+        eng->Render(show.ctx->_sequenceElements, data, eng->GetRenderTree().GetModels(), {}, 0, (int)data.NumFrames() - 1, nullptr, true,
+                    [&](bool a) { aborted = a; });
+        int rows = 0;
+        for (int i = 0; i < 2000 && rows == 0; ++i) {
+            show.ctx->ForEachRenderProgress([&](RenderProgressInfo* rpi) { rows = rpi->numRows.load(); });
+            if (rows == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        REQUIRE(rows == 1);
+        CHECK(show.ctx->HandleRenderMemoryWarning(mayAbort) == mayAbort);
+        CHECK(RenderEngine::AllowedFrameConcurrency(8, 1) == 1); // it still slows down
+    }
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK(aborted == mayAbort);
+    if (!mayAbort) {
+        show.Capture();
+        CHECK(show.result.rgb(0, 0) == kRed);
+    }
+    RenderEngine::EndMemoryWarning();
+    CHECK(RenderEngine::AllowedFrameConcurrency(8, 1) == 8);
+}
+
 TEST_CASE("A memory warning has rows render one frame at a time", "[render2][engine][memorywarning]") {
     constexpr uint64_t perFrame = 10 * 1024 * 1024;
     ShowSpec s;
@@ -2584,7 +3132,7 @@ TEST_CASE("A running row follows a memory warning and recovers from it", "[rende
     gpu.WaitForFrames(60);
     CHECK(gpu.most == 1);
 
-    RenderEngine::ClearMemoryWarningForTests(); // the warning wears off
+    RenderEngine::EndMemoryWarning(); // the warning wears off
     gpu.WaitForFrames(60);
     gpu.most = 0;
     gpu.WaitForFrames(100);
@@ -2622,7 +3170,7 @@ TEST_CASE("Frames come out the same when memory warnings come and go", "[render2
                 [&](bool a) { aborted = a; });
     gpu.WaitForFrames(20);
     CHECK(gpu.most >= 1);
-    RenderEngine::ClearMemoryWarningForTests(); // the warning wears off
+    RenderEngine::EndMemoryWarning(); // the warning wears off
     gpu.WaitForFrames(40);
     gpu.most = 0;
     gpu.WaitForFrames(60);
@@ -2634,7 +3182,7 @@ TEST_CASE("Frames come out the same when memory warnings come and go", "[render2
     gpu.most = 0;
     gpu.WaitForFrames(20);
     CHECK(gpu.most == 1);
-    RenderEngine::ClearMemoryWarningForTests();
+    RenderEngine::EndMemoryWarning();
     REQUIRE(WaitDone(*show.ctx));
     CHECK_FALSE(aborted);
     show.Capture();

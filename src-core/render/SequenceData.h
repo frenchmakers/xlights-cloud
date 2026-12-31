@@ -106,6 +106,8 @@ public:
     uint64_t _storageNeeded = 0;
     uint64_t _storageAvailable = 0;
     std::atomic<uint64_t> _version{ 0 };
+    std::atomic<uint32_t> _layoutEdits{ 0 };
+    std::atomic<uint32_t> _renderedLayoutEdits{ 0 };
 
     void Cleanup();
     // On success `reserve` is left holding the lock that keeps another init() from
@@ -126,7 +128,8 @@ public:
     // 0 = no limit. Caps every block init() gets, to reach its allocation-failure path.
     static void SetBlockSizeLimitForTesting(size_t limit);
     static void SetFileBackedForTesting(bool force);
-    // Free storage init() is told there is, checked on every platform; -1 = ask the system.
+    // Free storage init() and StorageToWrite() are told there is, checked on every platform;
+    // -1 = ask the system.
     static void SetFreeStorageForTesting(int64_t bytes);
     // How many temporary files ZeroFileBackedBlocks and file-backed init() may open /
     // map before the next one fails; -1 = never.
@@ -139,6 +142,40 @@ public:
     bool ZeroFileBackedBlocks();
     // Successful ZeroFileBackedBlocks calls, process-wide.
     static std::atomic<uint64_t> fileBackedSwaps;
+    // Whether whole pages are better written to the file than stored through its
+    // mapping: only when the sequence is too big to stay in memory.
+    [[nodiscard]] bool PrefersDirectWrites() const;
+    // Stores len bytes of a frame from channel `start`. Whole pages go straight to the
+    // file when there is one; src must then sit at the same offset in a
+    // DIRECT_WRITE_PAGE as the frame's own bytes do, or the write is slow.
+    void WriteFrame(unsigned int frame, size_t start, const unsigned char* src, size_t len);
+    static constexpr size_t DIRECT_WRITE_PAGE = 16384;
+    // WriteFrame calls that wrote to a file, process-wide.
+    static std::atomic<uint64_t> directWrites;
+    // How many of those writes succeed before the rest fail; -1 = never fail.
+    static void FailDirectWritesForTesting(int writesBeforeFailure);
+    // Free storage a render of some frames needs, and what there is.
+    struct Storage {
+        uint64_t needed = 0;
+        uint64_t available = 0;
+        [[nodiscard]] bool Enough() const { return available >= needed; }
+        // "It needs 38.2 GB and 20.1 GB is free."
+        [[nodiscard]] std::string Text() const;
+    };
+    // Whether StorageToWrite can ever say no: not for frames in memory, nor on iPad.
+    [[nodiscard]] bool NeedsStorageToWrite() const;
+    // For writing every channel of frames startFrame to endFrame. Needs nothing when the
+    // frames are in memory. Frames whose temporary files already have their space need
+    // none again, also when a render swaps those files for new ones, as the old ones give
+    // theirs back; the whole sequence still needs the room a render takes besides.
+    // wait: allow a second for the space of files just closed to come back; no wait when none were.
+    // promisedFrames: frames outside that range that renders already started will write too.
+    [[nodiscard]] Storage StorageToWrite(unsigned int startFrame, unsigned int endFrame, bool wait = false, unsigned int promisedFrames = 0) const;
+    // Whether init() would keep this many bytes of frames in temporary files. Never on iPad,
+    // where init() does its own storage check.
+    [[nodiscard]] static bool KeptInFiles(uint64_t bytes);
+    // As StorageToWrite, for filling frames that init() has yet to make. Waits the same way.
+    [[nodiscard]] static Storage StorageToLoad(uint64_t bytes);
     // What the last init() needed and found when storage was too short; otherwise 0.
     [[nodiscard]] uint64_t StorageNeeded() const { return _storageNeeded; }
     [[nodiscard]] uint64_t StorageAvailable() const { return _storageAvailable; }
@@ -147,6 +184,14 @@ public:
     // anything else that fills in the frames. For what is worked out from many frames.
     [[nodiscard]] uint64_t Version() const { return _version.load(); }
     void MarkChanged();
+    // Whether the layout changed after the last full render that ran to its end started, so
+    // frames of the models that changed can be of the old ones.
+    [[nodiscard]] bool LayoutIsNewer() const { return _renderedLayoutEdits.load() != _layoutEdits.load(); }
+    void SetLayoutIsNewer(bool newer);
+    // A full render takes LayoutEdits() before it starts and hands it to RenderedLayoutEdits() when it
+    // has finished, not when it was stopped: only then do all the frames have those edits.
+    [[nodiscard]] uint32_t LayoutEdits() const { return _layoutEdits.load(); }
+    void RenderedLayoutEdits(uint32_t edits);
     unsigned int TotalTime() const { return _numFrames * _frameTime; }
     bool OK(unsigned int frame, unsigned int channel) const { return frame < _numFrames && channel < _numChannels; }
     

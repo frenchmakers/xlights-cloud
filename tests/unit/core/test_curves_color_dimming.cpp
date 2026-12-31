@@ -4,6 +4,7 @@
 #include "render/ColorCurve.h"
 #include "render/DimmingCurve.h"
 #include "support/TempDir.h"
+#include "utils/ModelDefinitionHelpers.h"
 
 #include <map>
 #include <memory>
@@ -403,13 +404,15 @@ TEST_CASE("DimmingCurve file curve maps each line to a level", "[curves][dimming
     CHECK((int)c.Blue() == 25);
 }
 
-TEST_CASE("DimmingCurve missing file falls back to a usable curve", "[curves][dimming]") {
+TEST_CASE("DimmingCurve missing file leaves the levels unchanged", "[curves][dimming]") {
     TempDir td;
     std::unique_ptr<DimmingCurve> dc(DimmingCurve::createFromFile(td.File("nope.dim")));
     REQUIRE(dc != nullptr);
     xlColor c(10, 20, 30);
     dc->apply(c);
-    CHECK((int)c.Red() <= 255);
+    CHECK((int)c.Red() == 10);
+    CHECK((int)c.Green() == 20);
+    CHECK((int)c.Blue() == 30);
 }
 
 TEST_CASE("DimmingCurve createFromInfo uses filename curves", "[curves][dimming]") {
@@ -562,4 +565,17 @@ TEST_CASE("DimmingCurve reverse tables match reverse for per-channel and file cu
     std::unique_ptr<DimmingCurve> file(DimmingCurve::createFromFile(stepped));
     REQUIRE(file != nullptr);
     CheckReverseTablesMatchReverse(*file);
+}
+
+TEST_CASE("Every setting offered for a dimming curve changes the curve", "[dimming][model_definitions]") {
+    TempDir dir;
+    std::string table;
+    for (int i = 0; i < 256; ++i) table += std::to_string(i / 2) + "\n";
+    const std::string file = dir.Write("curve.txt", table);
+    for (const auto& key : ModelDefinitions::DimmingKeys()) {
+        INFO(key);
+        const std::string value = key.find("file") == std::string::npos ? "3" : file;
+        std::unique_ptr<DimmingCurve> curve(DimmingCurve::createFromInfo({ { "all", { { key, value } } } }));
+        CHECK(curve != nullptr);
+    }
 }

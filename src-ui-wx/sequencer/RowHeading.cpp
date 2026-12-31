@@ -50,13 +50,21 @@
 #include "LyricLanguageMenu.h"
 #include "lyrics/LyricBreakdown.h"
 #include "TimeLine.h"
+#include "TimingDialogLayout.h"
 
+#include <algorithm>
 #include <sstream>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
 #define ICON_SPACE FromDIP(25)
+#define EFFECT_NOTICE_WIDTH FromDIP(4)
+
+static float ComputeRHFontSize();
+static void SetFontPixelSize(wxFont& font, float f, const wxWindow* window);
+static bool IsLaterModelLayer(const Row_Information_Struct* rowInfo);
+static wxString LaterLayerText(const Row_Information_Struct* rowInfo);
 
 BEGIN_EVENT_TABLE(RowHeading, wxWindow)
 EVT_LEFT_DOWN(RowHeading::mouseLeftDown)
@@ -74,83 +82,48 @@ class SubdivisionOptionsDialog : public wxDialog
 {
 public:
     SubdivisionOptionsDialog(wxWindow* parent)
-        : wxDialog(parent, wxID_ANY, "Select Subdivisions to Generate", wxDefaultPosition, wxDefaultSize)
+        : wxDialog(parent, wxID_ANY, "Generate Subdivided Timing Tracks", wxDefaultPosition, wxDefaultSize)
     {
-        wxBoxSizer* mainSizer = new wxBoxSizer(wxVERTICAL);
+        auto* page = new wxPanel(this);
+        auto newCheck = [page](const wxString& label, bool checked) {
+            auto* check = new wxCheckBox(page, wxID_ANY, label);
+            check->SetValue(checked);
+            return check;
+        };
+        m_check_half = newCheck(_("1/2: two marks from each mark"), true);
+        m_check_third = newCheck(_("1/3: three marks from each mark"), true);
+        m_check_quarter = newCheck(_("1/4: four marks from each mark"), true);
+        m_check_sixth = newCheck(_("1/6: six marks from each mark"), true);
+        m_check_eighth = newCheck(_("1/8: eight marks from each mark"), true);
+        m_check_double = newCheck(_("2x: every two marks become one"), false);
+        m_check_quadruple = newCheck(_("4x: every four marks become one"), false);
+        m_check_octuple = newCheck(_("8x: every eight marks become one"), false);
 
-        // Info text
-        wxStaticText* infoText = new wxStaticText(this, wxID_ANY,
-            "Select which subdivided timing tracks to generate:");
-        mainSizer->Add(infoText, 0, wxALL, 10);
+        auto* selectAllBtn = new wxButton(page, wxID_ANY, "Select All");
+        auto* selectNoneBtn = new wxButton(page, wxID_ANY, _("Select None"));
+        selectAllBtn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { CheckAll(true); });
+        selectNoneBtn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { CheckAll(false); });
+        auto* selectionButtonSizer = new wxBoxSizer(wxHORIZONTAL);
+        selectionButtonSizer->Add(selectAllBtn, 0, wxRIGHT, FromDIP(8));
+        selectionButtonSizer->Add(selectNoneBtn);
 
-        // Checkboxes - Split timing options
-        m_check_half = new wxCheckBox(this, wxID_ANY, "1/2 - Split each mark into 2 parts");
-        m_check_third = new wxCheckBox(this, wxID_ANY, "1/3 - Split each mark into 3 parts");
-        m_check_quarter = new wxCheckBox(this, wxID_ANY, "1/4 - Split each mark into 4 parts");
-        m_check_sixth = new wxCheckBox(this, wxID_ANY, "1/6 - Split each mark into 6 parts");
-        m_check_eighth = new wxCheckBox(this, wxID_ANY, "1/8 - Split each mark into 8 parts");
-
-        // Checkboxes - Combine timing options
-        m_check_double = new wxCheckBox(this, wxID_ANY, "2x - Combine every 2 marks (half-time)");
-        m_check_quadruple = new wxCheckBox(this, wxID_ANY, "4x - Combine every 4 marks");
-        m_check_octuple = new wxCheckBox(this, wxID_ANY, "8x - Combine every 8 marks");
-
-        // Check split timing options by default, but not combine options
-        m_check_half->SetValue(true);
-        m_check_third->SetValue(true);
-        m_check_quarter->SetValue(true);
-        m_check_sixth->SetValue(true);
-        m_check_eighth->SetValue(true);
-        m_check_double->SetValue(false);
-        m_check_quadruple->SetValue(false);
-        m_check_octuple->SetValue(false);
-
-        mainSizer->Add(m_check_half, 0, wxALL, 5);
-        mainSizer->Add(m_check_third, 0, wxALL, 5);
-        mainSizer->Add(m_check_quarter, 0, wxALL, 5);
-        mainSizer->Add(m_check_sixth, 0, wxALL, 5);
-        mainSizer->Add(m_check_eighth, 0, wxALL, 5);
-        mainSizer->Add(m_check_double, 0, wxALL, 5);
-        mainSizer->Add(m_check_quadruple, 0, wxALL, 5);
-        mainSizer->Add(m_check_octuple, 0, wxALL, 5);
-
-        // Select/Deselect All buttons
-        wxBoxSizer* selectionButtonSizer = new wxBoxSizer(wxHORIZONTAL);
-        wxButton* selectAllBtn = new wxButton(this, wxID_ANY, "Select All");
-        wxButton* deselectAllBtn = new wxButton(this, wxID_ANY, "Deselect All");
-
-        selectAllBtn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-            m_check_half->SetValue(true);
-            m_check_third->SetValue(true);
-            m_check_quarter->SetValue(true);
-            m_check_sixth->SetValue(true);
-            m_check_eighth->SetValue(true);
-            m_check_double->SetValue(true);
-            m_check_quadruple->SetValue(true);
-            m_check_octuple->SetValue(true);
-        });
-
-        deselectAllBtn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-            m_check_half->SetValue(false);
-            m_check_third->SetValue(false);
-            m_check_quarter->SetValue(false);
-            m_check_sixth->SetValue(false);
-            m_check_eighth->SetValue(false);
-            m_check_double->SetValue(false);
-            m_check_quadruple->SetValue(false);
-            m_check_octuple->SetValue(false);
-        });
-
-        selectionButtonSizer->Add(selectAllBtn, 0, wxALL, 5);
-        selectionButtonSizer->Add(deselectAllBtn, 0, wxALL, 5);
-        mainSizer->Add(selectionButtonSizer, 0, wxALIGN_CENTER | wxALL, 5);
-
-        // OK/Cancel buttons
-        wxSizer* buttonSizer = CreateButtonSizer(wxOK | wxCANCEL);
-        mainSizer->Add(buttonSizer, 0, wxALIGN_CENTER | wxALL, 10);
-
-        SetSizer(mainSizer);
-        Fit();
+        PreferencesLayout layout(page);
+        layout.AddText(_("Each choice makes a new timing track. This track stays as it is."));
+        layout.AddHeading(_("Split the marks"));
+        for (auto* check : { m_check_half, m_check_third, m_check_quarter, m_check_sixth, m_check_eighth }) {
+            layout.AddCheckBox(check);
+        }
+        layout.AddHeading(_("Combine the marks"));
+        for (auto* check : { m_check_double, m_check_quadruple, m_check_octuple }) {
+            layout.AddCheckBox(check);
+        }
+        layout.AddWide(selectionButtonSizer);
+        layout.Finish();
+        TimingDialogLayout::AddButtons(this, page, "Generate");
+        Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) {
+            const auto checks = Checks();
+            event.Enable(std::any_of(checks.begin(), checks.end(), [](wxCheckBox* check) { return check->GetValue(); }));
+        }, wxID_OK);
         CenterOnParent();
     }
 
@@ -164,6 +137,15 @@ public:
     bool GetOctupleSelected() const { return m_check_octuple->GetValue(); }
 
 private:
+    std::vector<wxCheckBox*> Checks() const {
+        return { m_check_half, m_check_third, m_check_quarter, m_check_sixth, m_check_eighth, m_check_double, m_check_quadruple, m_check_octuple };
+    }
+    void CheckAll(bool checked) {
+        for (auto* check : Checks()) {
+            check->SetValue(checked);
+        }
+    }
+
     wxCheckBox* m_check_half;
     wxCheckBox* m_check_third;
     wxCheckBox* m_check_quarter;
@@ -266,9 +248,12 @@ RowHeading::RowHeading(MainSequencer* parent, wxWindowID id, const wxPoint &pos,
     
     mCanPaste = false;
 
-    auto* config = GetXLightsConfig();
-    _savedWidth = config->ReadLong("xLightsRowHeaderWidth", 0);
-    CallAfter(&RowHeading::SetWidth, _savedWidth);
+    CallAfter(&RowHeading::LoadWidth);
+    Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
+        event.Skip();
+        // wx rescales the last width instead, and the rounding would add up from move to move
+        SetMinSize(wxSize(FromDIP(_rowHeadingWidth), -1));
+    });
     _scrollTimer.Bind(wxEVT_TIMER, &RowHeading::OnScrollTimer, this);
 }
 
@@ -283,21 +268,24 @@ void RowHeading::ProcessTooltip(wxMouseEvent& event)
         auto* rowInfo = mSequenceElements->GetVisibleRowInformation(mSelectedRow);
         Element* e = rowInfo ? rowInfo->element : nullptr;
         if (e != nullptr) {
-            wxString layers;
-            if (e->GetType() != ElementType::ELEMENT_TYPE_TIMING && e->GetEffectLayerCount() > 1) {
-                layers = wxString::Format(" [%d]", (int)e->GetEffectLayerCount());
-            }
+            const bool laterLayer = IsLaterModelLayer(rowInfo);
+            wxString label = laterLayer ? GetRowName(rowInfo) + LaterLayerText(rowInfo) : GetRowLabel(rowInfo);
+            label.Trim(); // as in render()
 
             // wxClientDC is going to be deprecated and removed as it cannot draw onto the
             // screen from all ports (example: wayland).  However, it can be used
             // at this point to query text metrics until they can introduce a replacement.
             // https://github.com/wxWidgets/wxWidgets/issues/12486
             wxClientDC dc(this);
-            wxSize size = dc.GetTextExtent(e->GetName() + layers);
+            wxFont font = dc.GetFont();
+            SetFontPixelSize(font, ComputeRHFontSize(), this);
+            dc.SetFont(font);
+            wxSize size = dc.GetTextExtent(label);
 
+            const int rightSpace = SpaceRightOfLabel(dc, rowInfo, xLightsApp::GetFrame()->AllModels[e->GetModelName()]);
             wxString tip;
-            if (size.x > getWidth() - DEFAULT_ROW_HEADING_MARGIN - ICON_SPACE) {
-                tip = e->GetName() + layers;
+            if (laterLayer || size.x > getWidth() - DEFAULT_ROW_HEADING_MARGIN - rowInfo->nestDepth * FromDIP(8) - rightSpace) {
+                tip = label;
             }
             if (e->GetType() == ElementType::ELEMENT_TYPE_MODEL) {
                 if (!tip.empty()) tip += "\n";
@@ -377,20 +365,25 @@ void RowHeading::ComputeRowDragTarget(int cursorY)
     }
 }
 
-// The names grow with the row height, so the minimum width does too.
-int RowHeading::MinRowHeadingWidth() const
-{
-    return FromDIP(158) * std::max(FromDIP(22), DEFAULT_ROW_HEADING_HEIGHT) / FromDIP(22);
-}
-
 void RowHeading::SetWidth(int w)
 {
     auto minSize = GetMinSize();
-    w = std::max(w, MinRowHeadingWidth());
+    w = std::max(w, FromDIP(_minRowHeadingWidth));
     if (minSize.GetWidth() != w) {
         SetMinSize(wxSize(w, -1));
         GetParent()->Layout();
     }
+}
+
+void RowHeading::LoadWidth()
+{
+    auto* config = GetXLightsConfig();
+    if (!config->Read("xLightsRowHeaderWidthDIP", &_rowHeadingWidth)) {
+        // 2026.24 and older kept the width in pixels of the screen.
+        _rowHeadingWidth = std::max(_minRowHeadingWidth, ToDIP((int)config->ReadLong("xLightsRowHeaderWidth", 0)));
+        config->Write("xLightsRowHeaderWidthDIP", _rowHeadingWidth);
+    }
+    SetWidth(FromDIP(_rowHeadingWidth));
 }
 
 void RowHeading::mouseMove(wxMouseEvent& event)
@@ -437,7 +430,7 @@ void RowHeading::mouseMove(wxMouseEvent& event)
     static const wxCursor s_sizeWE(wxCURSOR_SIZEWE);
     static const wxCursor s_arrow(wxCURSOR_ARROW);
     auto size = GetSize();
-    if (HasCapture() || (event.GetX() > size.GetWidth() - 5 && event.GetX() < size.GetWidth())) {
+    if (HasCapture() || (event.GetX() > size.GetWidth() - FromDIP(5) && event.GetX() < size.GetWidth())) {
         SetCursor(s_sizeWE);
     } else {
         SetCursor(s_arrow);
@@ -473,8 +466,8 @@ void RowHeading::mouseLeftUp(wxMouseEvent& event)
     if (_dragging) {
         auto size = GetSize();
         auto* config = GetXLightsConfig();
-        config->Write("xLightsRowHeaderWidth", size.GetWidth());
-        _savedWidth = size.GetWidth();
+        _rowHeadingWidth = ToDIP(size.GetWidth());
+        config->Write("xLightsRowHeaderWidthDIP", _rowHeadingWidth);
         ReleaseMouse();
         _dragging = false;
     }
@@ -489,7 +482,7 @@ void RowHeading::mouseLeftDown(wxMouseEvent& event)
     _rowDragSourceIdx = -1;
 
     auto size = GetSize();
-    if (event.GetX() > size.GetWidth() - 5 && event.GetX() < size.GetWidth()) {
+    if (event.GetX() > size.GetWidth() - FromDIP(5) && event.GetX() < size.GetWidth()) {
         CaptureMouse();
         _dragging = true;
         return;
@@ -894,16 +887,16 @@ std::vector<std::string> RowHeading::ParseTags(const wxString& tagString) {
 static void ImportLyrics(SequenceElements* seqElements, TimingElement* element, wxWindow* parent)
 {
     int sequenceEndMS = seqElements->GetSequenceEnd();
-    LyricsDialog* dlgLyrics = new LyricsDialog(sequenceEndMS, parent, wxID_ANY, wxDefaultPosition, wxDefaultSize);
+    LyricsDialog dlgLyrics(sequenceEndMS, parent);
 
-    if (dlgLyrics->ShowModal() == wxID_OK)
+    if (dlgLyrics.ShowModal() == wxID_OK)
     {
         seqElements->get_undo_mgr().CreateUndoStep();
-        int total_num_phrases = dlgLyrics->TextCtrlLyrics->GetNumberOfLines();
+        int total_num_phrases = dlgLyrics.TextCtrlLyrics->GetNumberOfLines();
         int num_phrases = total_num_phrases;
-        for (int i = 0; i < dlgLyrics->TextCtrlLyrics->GetNumberOfLines(); i++)
+        for (int i = 0; i < dlgLyrics.TextCtrlLyrics->GetNumberOfLines(); i++)
         {
-            if (dlgLyrics->TextCtrlLyrics->GetLineText(i).length() == 0)
+            if (dlgLyrics.TextCtrlLyrics->GetLineText(i).length() == 0)
             {
                 num_phrases--;
             }
@@ -926,8 +919,8 @@ static void ImportLyrics(SequenceElements* seqElements, TimingElement* element, 
             exec.RemoveLayer(element, k);
         }
 
-        int start_time = std::strtod(dlgLyrics->TextCtrl_Lyric_StartTime->GetValue().ToStdString().c_str(), nullptr) * 1000;
-        int end_time = std::strtod(dlgLyrics->TextCtrl_Lyric_EndTime->GetValue().ToStdString().c_str(), nullptr) * 1000;
+        int start_time = std::strtod(dlgLyrics.TextCtrl_Lyric_StartTime->GetValue().ToStdString().c_str(), nullptr) * 1000;
+        int end_time = std::strtod(dlgLyrics.TextCtrl_Lyric_EndTime->GetValue().ToStdString().c_str(), nullptr) * 1000;
         int total_time = end_time - start_time;
 
         if(total_time <= 0 || total_time > sequenceEndMS)
@@ -940,7 +933,7 @@ static void ImportLyrics(SequenceElements* seqElements, TimingElement* element, 
         
         for( int i = 0; i < total_num_phrases; i++ )
         {
-            wxString wxLine = dlgLyrics->TextCtrlLyrics->GetLineText(i).Trim(true).Trim(false);
+            wxString wxLine = dlgLyrics.TextCtrlLyrics->GetLineText(i).Trim(true).Trim(false);
             // Handle common unicode characters before falling back to ascii
             wxLine.Replace(wxT("\u2019"),"'",true);
             wxLine.Replace(wxT("\u2018"),"'",true);
@@ -951,7 +944,7 @@ static void ImportLyrics(SequenceElements* seqElements, TimingElement* element, 
             wxLine.Replace(wxT(">"),"",true); // strip out illegal characters
             std::string line = wxLine.ToStdString();
             if (line.empty()) {
-                wxString asciiLine = dlgLyrics->TextCtrlLyrics->GetLineText(i).ToAscii();
+                wxString asciiLine = dlgLyrics.TextCtrlLyrics->GetLineText(i).ToAscii();
                 asciiLine.Replace("_","'",true);
                 line = asciiLine.ToStdString();
             }
@@ -2495,7 +2488,7 @@ bool RowHeading::ExpandElementIfEffects(Element* e)
 
 // O(1) replacements for GetElement(name) and ModelInView() in the group effect
 // indicator: calling those per group member made scrolling a large show slow.
-// The keys point into the elements' names, so only use them within one paint.
+// The keys point into the elements' names, so only use them while the elements stay as they are.
 static void BuildGroupEffectLookups(const SequenceElements* sequenceElements,
                                     std::unordered_map<std::string_view, Element*>& masterByName,
                                     std::unordered_set<std::string_view>& visibleInView)
@@ -2656,6 +2649,11 @@ void RowHeading::SetSelectedRow(int row_number)
     Refresh(false);
 }
 
+void RowHeading::ScrollBy(int by)
+{
+    mSelectedRow = mSequenceElements->ScrollVisibleRow(mSelectedRow, by);
+}
+
 int RowHeading::GetMaxRows()
 {
     int max = (int)(getHeight()/DEFAULT_ROW_HEADING_HEIGHT);
@@ -2663,7 +2661,7 @@ int RowHeading::GetMaxRows()
 }
 
 static float ComputeRHFontSize() {
-    // DEFAULT_ROW_HEADING_HEIGHT is either 16, 22, 30, 38, or 54
+    // DEFAULT_ROW_HEADING_HEIGHT is either 18, 22, 30, 38, or 54, times the screen scaling
     // default size is appropriate for "22", scale others appropriately.
     // Since there are currently only 5 sizes, this would be better as
     // a switch statement, but this allows future sizes
@@ -2675,7 +2673,7 @@ static float ComputeRHFontSize() {
     return fontSize;
 }
 #ifndef __WXMSW__
-static void SetFontPixelSize(wxFont &font, float f) {
+static void SetFontPixelSize(wxFont &font, float f, const wxWindow*) {
     float i = font.GetPixelSize().y;
     float p = font.GetFractionalPointSize();
     // map to "points" so we can use the fractional sizing
@@ -2684,11 +2682,206 @@ static void SetFontPixelSize(wxFont &font, float f) {
     font.SetFractionalPointSize(points);
 }
 #else
-static void SetFontPixelSize(wxFont &font, float f) {
-    wxSize sz(0, (int)(std::round(f * 0.8f)));
-    font.SetPixelSize(sz);
+static void SetFontPixelSize(wxFont &font, float f, const wxWindow* window) {
+    // SetPixelSize() counts with the scaling of the main screen, but the DC with that of the window.
+    font.SetFractionalPointSize(std::round(f * 0.8f) * 72.0 / window->GetDPI().y);
 }
 #endif
+
+void RowHeading::DrawRowIcon(wxDC& dc, const wxBitmapBundle& icon, int startY)
+{
+    const wxBitmap bitmap = icon.GetBitmapFor(this);
+    dc.DrawBitmap(bitmap, getWidth() - ICON_SPACE, startY + (DEFAULT_ROW_HEADING_HEIGHT - (int)bitmap.GetLogicalHeight()) / 2, true);
+}
+
+// Whether render() draws an icon or a colour box at the right of the row, which the name must not run into.
+static bool HasRowIcon(const Row_Information_Struct* rowInfo, const Model* m)
+{
+    if (rowInfo->element->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
+        const auto* te = dynamic_cast<const TimingElement*>(rowInfo->element);
+        return te != nullptr && rowInfo->layerIndex == 0 &&
+               (te->GetSubType() == "FPP Commands" || te->GetSubType() == "FPP Effects" || te->GetEffectLayerCount() >= 2);
+    }
+    if (m == nullptr) {
+        return false;
+    }
+    if (m->GetDisplayAs() == DisplayAsType::ModelGroup) {
+        return true;
+    }
+    return (StartsWith(m->GetStringType(), "Single Color") || m->GetStringType() == "Node Single Color") && m->GetNodeCount() > 0;
+}
+
+// The name of the participant a row is assigned to in a live collaboration; empty where none is drawn.
+static wxString AssignedName(const Row_Information_Struct* rowInfo)
+{
+    CollabOverlay* o = CollabOverlay::Current();
+    if (o == nullptr || rowInfo->layerIndex != 0 || rowInfo->nodeIndex >= 0) {
+        return wxString();
+    }
+    auto as = o->assigned.find(rowInfo->element->GetUid());
+    if (as == o->assigned.end()) {
+        return wxString();
+    }
+    return wxString::FromUTF8(as->second.mine ? std::string("you") : as->second.name);
+}
+
+static wxFont AssignedNameFont(const wxFont& rowFont)
+{
+    wxFont font = rowFont;
+    font.SetPointSize(std::max(6, font.GetPointSize() - 2));
+    return font;
+}
+
+// A row of layer 2 and up of a model, submodel or strand, which has only the number and name of the layer.
+static bool IsLaterModelLayer(const Row_Information_Struct* rowInfo)
+{
+    return rowInfo->layerIndex > 0 && rowInfo->element->GetType() != ElementType::ELEMENT_TYPE_TIMING;
+}
+
+// What follows the name on such a row. Not "[3]": after a name that means that there are 3 layers.
+static wxString LaterLayerText(const Row_Information_Struct* rowInfo)
+{
+    const wxString text = wxString::Format(", layer %d", rowInfo->layerIndex + 1);
+    return rowInfo->layerName.empty() ? text : text + ": " + rowInfo->layerName;
+}
+
+// The text, shortened to the width; empty where not even that fits.
+static wxString ShortenedText(const wxString& text, wxDC& dc, int width)
+{
+    if (width <= 0) {
+        return wxString();
+    }
+    const wxString shortened = wxControl::Ellipsize(text, dc, wxELLIPSIZE_END, width, wxELLIPSIZE_FLAGS_NONE);
+    return dc.GetTextExtent(shortened).x > width ? wxString() : shortened;
+}
+
+int RowHeading::SpaceRightOfLabel(wxDC& dc, const Row_Information_Struct* rowInfo, const Model* m) const
+{
+    const wxString who = AssignedName(rowInfo);
+    if (who.empty()) {
+        if (HasRowIcon(rowInfo, m)) {
+            return ICON_SPACE;
+        }
+        // the bar that shows that a row has effects
+        return m != nullptr && rowInfo->element->GetType() != ElementType::ELEMENT_TYPE_TIMING ? EFFECT_NOTICE_WIDTH + FromDIP(2) : 0;
+    }
+    const wxFont font = AssignedNameFont(dc.GetFont());
+    int width = 0;
+    int height = 0;
+    dc.GetTextExtent(who, &width, &height, nullptr, nullptr, &font);
+    return ICON_SPACE + FromDIP(6) + width + FromDIP(4);
+}
+
+// The whole text of the row; render() shortens it where it does not fit, and the tooltip shows it.
+wxString RowHeading::GetRowLabel(const Row_Information_Struct* rowInfo) const
+{
+    if (rowInfo->layerIndex > 0 && rowInfo->nodeIndex < 0) {
+        return wxString::Format("[%d] ", rowInfo->layerIndex + 1) + rowInfo->layerName;
+    }
+
+    wxString layers;
+    if (rowInfo->element->GetType() != ElementType::ELEMENT_TYPE_TIMING && rowInfo->element->GetEffectLayerCount() > 1) {
+        layers = wxString::Format(" [%d] ", (int)rowInfo->element->GetEffectLayerCount());
+    }
+
+    if (rowInfo->nodeIndex >= 0) {
+        return rowInfo->displayName.empty() ? wxString::Format("Node %d", rowInfo->nodeIndex + 1) : wxString(rowInfo->displayName);
+    }
+    return GetRowName(rowInfo) + layers + rowInfo->layerName;
+}
+
+// The name of the element of the row, on every layer of it.
+wxString RowHeading::GetRowName(const Row_Information_Struct* rowInfo) const
+{
+    if (rowInfo->strandIndex >= 0) {
+        return rowInfo->displayName.empty() ? wxString::Format("Strand %d", rowInfo->strandIndex + 1) : wxString(rowInfo->displayName);
+    }
+
+    auto name = rowInfo->element->GetName();
+    if (rowInfo->element->GetType() == ElementType::ELEMENT_TYPE_SUBMODEL) {
+        // find the parent row so we can work out its type
+        int toprow = mSequenceElements->GetFirstVisibleModelRow();
+        int parent = toprow + rowInfo->RowNumber;
+        bool done = false;
+        while (!done && parent >= 0) {
+            auto maybeParent = mSequenceElements->GetRowInformationFromRow(parent);
+            if (maybeParent != nullptr && maybeParent->element->GetType() == ElementType::ELEMENT_TYPE_MODEL && !maybeParent->submodel) {
+                done = true;
+            } else {
+                parent--;
+            }
+        }
+
+        if (done) {
+            Model* pm = xLightsApp::GetFrame()->AllModels[mSequenceElements->GetRowInformationFromRow(parent)->element->GetModelName()];
+            if (pm != nullptr && pm->GetDisplayAs() == DisplayAsType::ModelGroup) {
+                name = rowInfo->element->GetFullName();
+            }
+        }
+    }
+    return name;
+}
+
+// The text of the top row when the row with the name is scrolled away. Only the names are shortened, as
+// a layer number that is cut off would read as another layer.
+wxString RowHeading::GetTopRowLabel(wxDC& dc, const Row_Information_Struct* rowInfo, int width) const
+{
+    const wxString layer = LaterLayerText(rowInfo).Trim();
+    const wxString number = layer.BeforeFirst(':');
+    const int layerWidth = std::max(dc.GetTextExtent(number).x, std::min(dc.GetTextExtent(layer).x, width / 2)) + FromDIP(2);
+    const wxString name = ShortenedText(GetRowName(rowInfo), dc, width - layerWidth);
+    const wxString label = name.empty() ? number.Mid(2) : name + number;
+    const wxString layerName = ShortenedText(layer.Mid(number.length() + 2), dc, width - dc.GetTextExtent(label + ": ").x);
+    return layerName.empty() ? label : label + ": " + layerName;
+}
+
+std::vector<RowHeading::RowMarks> RowHeading::GetRowMarks() const
+{
+    // built on first use by a group row (see BuildGroupEffectLookups)
+    std::unordered_map<std::string_view, Element*> masterByName;
+    std::unordered_set<std::string_view> visibleInView;
+    bool groupLookupsBuilt = false;
+
+    std::vector<RowMarks> marks(mSequenceElements->GetVisibleRowInformationSize());
+    for (size_t i = 0; i < marks.size(); i++) {
+        const Row_Information_Struct* rowInfo = mSequenceElements->GetVisibleRowInformation(i);
+        marks[i].renderDisabled = rowInfo->element->IsRenderDisabled();
+        if (rowInfo->element->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
+            continue;
+        }
+        const Model* m = xLightsApp::GetFrame()->AllModels[rowInfo->element->GetModelName()];
+        if (m == nullptr) {
+            continue;
+        }
+        bool hasEffects = rowInfo->element->HasEffects();
+        if (!hasEffects && groupEffectIndicator && m->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            // model groups are only marked if model group has direct effects or the model with effects is otherwise hidden in the view
+            if (!groupLookupsBuilt) {
+                BuildGroupEffectLookups(mSequenceElements, masterByName, visibleInView);
+                groupLookupsBuilt = true;
+            }
+            const ModelGroup* mg = dynamic_cast<const ModelGroup*>(m);
+            for (const auto& member : mg->ModelNames()) {
+                auto found = masterByName.find(member);
+                if (found == masterByName.end()) {
+                    continue;
+                }
+                ModelElement* mm = dynamic_cast<ModelElement*>(found->second);
+                if (mm != nullptr && !visibleInView.contains(member) && mm->HasEffects()) {
+                    hasEffects = true;
+                    break;
+                }
+            }
+        }
+        marks[i].hasEffects = hasEffects;
+    }
+    return marks;
+}
+
+bool RowHeading::AreRowMarksDrawn() const
+{
+    return mDrawnMarks == GetRowMarks();
+}
 
 void RowHeading::render( wxPaintEvent& event )
 {
@@ -2716,11 +2909,11 @@ void RowHeading::render( wxPaintEvent& event )
     // If effect labels grow with row size then so should labels.
     auto font = dc.GetFont();
     
-    // Note: DEFAULT_ROW_HEADING_HEIGHT is in PIXELS which is independent
-    // of any scaling factor, thus, we need to set the font size in Pixels,
+    // Note: DEFAULT_ROW_HEADING_HEIGHT is in PIXELS and already follows the
+    // screen scaling, thus, we need to set the font size in Pixels,
     // not points which would end up scaling depending on scale factor
     auto fontSize = ComputeRHFontSize();
-    SetFontPixelSize(font, fontSize);
+    SetFontPixelSize(font, fontSize, this);
     dc.SetFont(font);
 
     int row = 0;
@@ -2731,7 +2924,7 @@ void RowHeading::render( wxPaintEvent& event )
     xlColor labelColor = ColorManager::instance()->GetColor(ColorManager::COLOR_ROW_HEADER_TEXT);
     wxColor labelWxColor = xlColorToWxColour(labelColor);
     
-    int effectNoticeWidth = FromDIP(4);
+    int effectNoticeWidth = EFFECT_NOTICE_WIDTH;
     wxColor  effectNoticeColor(*wxYELLOW);
     if (IsDarkMode()) {
         // drop to a mustard yellow so not so jarring on the eyes
@@ -2742,18 +2935,11 @@ void RowHeading::render( wxPaintEvent& event )
 
     const int indentPerLevel = FromDIP(8);
 
-    // built on first use by a group row (see BuildGroupEffectLookups)
-    std::unordered_map<std::string_view, Element*> masterByName;
-    std::unordered_set<std::string_view> visibleInView;
-    bool groupLookupsBuilt = false;
+    mDrawnMarks = GetRowMarks();
 
     for (int i = 0; i < (int)mSequenceElements->GetVisibleRowInformationSize(); i++) {
         Row_Information_Struct* rowInfo = mSequenceElements->GetVisibleRowInformation(i);
-        wxString layers;
         int indentX = rowInfo->nestDepth * indentPerLevel;
-        if (rowInfo->element->GetType() != ElementType::ELEMENT_TYPE_TIMING && rowInfo->element->GetEffectLayerCount() > 1) {
-            layers = wxString::Format(" [%d] ", (int)rowInfo->element->GetEffectLayerCount());
-        }
         xlColor rowHeaderColor = GetHeaderColor(rowInfo, dragRow);
         wxBrush brush2(xlColorToWxColour(rowHeaderColor), wxBRUSHSTYLE_SOLID);
         dc.SetBrush(brush2);
@@ -2807,11 +2993,13 @@ void RowHeading::render( wxPaintEvent& event )
         }
 
         // display model name in red if the model has rendering disabled
-        if (rowInfo->element->IsRenderDisabled()) {
-            dc.SetTextForeground(wxColour(255, 128, 128));
+        if (mDrawnMarks[i].renderDisabled) {
+            // dark red where black is readable, light red on all darker rows
+            const xlColor disabledColor = xlBLACK.HasSufficientContrast(rowHeaderColor) ? xlColor(140, 0, 0) : xlColor(255, 128, 128);
+            dc.SetTextForeground(xlColorToWxColour(disabledColor));
         }
 
-        if (rowInfo->layerIndex > 0 || rowInfo->strandIndex >= 0) {  // If effect layer = 0
+        if (rowInfo->layerIndex > 0 || rowInfo->strandIndex >= 0) {
             if (isDark) {
                 dc.SetPen(*wxMEDIUM_GREY_PEN);
             } else {
@@ -2819,76 +3007,19 @@ void RowHeading::render( wxPaintEvent& event )
             }
             dc.DrawLine(1,startY,w-1,startY);
             dc.DrawLine(1,startY-1,w-1,startY-1);
-            dc.SetPen(*wxBLACK_PEN);
-            if (rowInfo->strandIndex >= 0) {
-                wxRect r(DEFAULT_ROW_HEADING_MARGIN + indentX, startY, w - DEFAULT_ROW_HEADING_MARGIN - indentX, DEFAULT_ROW_HEADING_HEIGHT);
-                wxString name = rowInfo->displayName;
-                if (name == "") {
-                    if (rowInfo->nodeIndex >= 0) {
-                        name = wxString::Format("Node %d", rowInfo->nodeIndex + 1);
-                        layers = "";
-                    } else {
-                        name = wxString::Format("Strand %d", rowInfo->strandIndex + 1);
-                    }
-                }
-                if (rowInfo->nodeIndex >= 0) {
-                    dc.DrawLabel(name + layers, r, wxALIGN_CENTER_VERTICAL|wxALIGN_LEFT);
-                } else if (rowInfo->layerIndex == 0) {
-                    wxString lay = name + layers;
-                    if (!rowInfo->layerName.empty()) {
-                        lay += rowInfo->layerName;
-                    }
-                    dc.DrawLabel(lay, r, wxALIGN_CENTER_VERTICAL|wxALIGN_LEFT);
-                } else {
-                    dc.SetPen(*wxBLUE_PEN);
-                    wxString lay = wxString::Format("[%d] ", rowInfo->layerIndex + 1);
-                    if (!rowInfo->layerName.empty()) {
-                        lay += rowInfo->layerName;
-                    }
-                    dc.DrawLabel(lay, r, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
-                }
-            } else {
-                wxRect r(DEFAULT_ROW_HEADING_MARGIN + indentX, startY, w - DEFAULT_ROW_HEADING_MARGIN - indentX, DEFAULT_ROW_HEADING_HEIGHT);
-                dc.SetPen(*wxBLUE_PEN);
-                wxString lay = wxString::Format("[%d] ", rowInfo->layerIndex + 1);
-                if (!rowInfo->layerName.empty()) {
-                    lay += rowInfo->layerName;
-                }
-                dc.DrawLabel(lay, r, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
-            }
             dc.SetPen(penOutline);
-            dc.SetBrush(brush2);
-        } else {
-            // Draw label
-            auto name = rowInfo->element->GetName();
-            if (rowInfo->element->GetType() == ElementType::ELEMENT_TYPE_SUBMODEL) {
-                // find the parent row so we can work out its type
-                int toprow = mSequenceElements->GetFirstVisibleModelRow();
-                int parent = toprow + rowInfo->RowNumber;
-                bool done = false;
-                while (!done && parent >= 0) {
-                    auto maybeParent = mSequenceElements->GetRowInformationFromRow(parent);
-                    if (maybeParent != nullptr && maybeParent->element->GetType() == ElementType::ELEMENT_TYPE_MODEL && !maybeParent->submodel) {
-                        done = true;
-                    } else {
-                        parent--;
-                    }
-                }
-
-                if (done) {
-                    Model* pm = xLightsApp::GetFrame()->AllModels[mSequenceElements->GetRowInformationFromRow(parent)->element->GetModelName()];
-                    if (pm != nullptr && pm->GetDisplayAs() == DisplayAsType::ModelGroup) {
-                        name = rowInfo->element->GetFullName();
-                    }
-                }
-            }
-            wxRect r(DEFAULT_ROW_HEADING_MARGIN + indentX, startY, w - DEFAULT_ROW_HEADING_MARGIN - indentX, DEFAULT_ROW_HEADING_HEIGHT);
-            wxString lay = name + layers;
-            if (!rowInfo->layerName.empty()) {
-                lay += rowInfo->layerName;
-            }
-            dc.DrawLabel(lay, r, wxALIGN_CENTER_VERTICAL|wxALIGN_LEFT);
         }
+
+        wxString label = GetRowLabel(rowInfo);
+        label.Trim();
+        wxRect r(DEFAULT_ROW_HEADING_MARGIN + indentX, startY, w - DEFAULT_ROW_HEADING_MARGIN - indentX, DEFAULT_ROW_HEADING_HEIGHT);
+        r.width = std::max(0, r.width - SpaceRightOfLabel(dc, rowInfo, m));
+        if (i == mSequenceElements->GetNumberOfTimingRows() && IsLaterModelLayer(rowInfo)) {
+            label = GetTopRowLabel(dc, rowInfo, r.width);
+        } else if (dc.GetTextExtent(label).x > r.width) {
+            label = wxControl::Ellipsize(label, dc, wxELLIPSIZE_END, r.width, wxELLIPSIZE_FLAGS_NONE);
+        }
+        dc.DrawLabel(label, r, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
 
         // Live collaboration: a row only one participant may edit, in their
         // colour, with their name.
@@ -2899,12 +3030,9 @@ void RowHeading::render( wxPaintEvent& event )
                 dc.SetBrush(wxBrush(c));
                 dc.SetPen(wxPen(c));
                 dc.DrawRectangle(0, startY + DEFAULT_ROW_HEADING_HEIGHT - FromDIP(3), w, FromDIP(3));
-                if (rowInfo->layerIndex == 0 && rowInfo->nodeIndex < 0) {
+                if (const wxString who = AssignedName(rowInfo); !who.empty()) {
                     wxFont font = dc.GetFont();
-                    wxFont smallFont = font; // "small" is a macro on Windows (rpcndr.h)
-                    smallFont.SetPointSize(std::max(6, font.GetPointSize() - 2));
-                    dc.SetFont(smallFont);
-                    wxString who = wxString::FromUTF8(as->second.mine ? std::string("you") : as->second.name);
+                    dc.SetFont(AssignedNameFont(font));
                     wxSize ts = dc.GetTextExtent(who);
                     dc.SetTextForeground(c);
                     dc.DrawText(who, w - ICON_SPACE - FromDIP(6) - ts.x, startY + 1);
@@ -2922,10 +3050,13 @@ void RowHeading::render( wxPaintEvent& event )
                 // The +/- to expand/contract the elements layers
                 dc.SetBrush(*wxWHITE_BRUSH);
                 dc.SetPen(*wxBLACK_PEN);
-                dc.DrawRectangle(2 + indentX, startY + DEFAULT_ROW_HEADING_HEIGHT/2 - 4, 9, 9);
-                dc.DrawLine(2 + indentX, startY + DEFAULT_ROW_HEADING_HEIGHT/2, 9 + indentX, startY + DEFAULT_ROW_HEADING_HEIGHT/2);
+                const int box = FromDIP(9) | 1; // odd, so the lines are in the middle
+                const int boxX = FromDIP(2) + indentX;
+                const int midY = startY + DEFAULT_ROW_HEADING_HEIGHT/2;
+                dc.DrawRectangle(boxX, midY - box/2, box, box);
+                dc.DrawLine(boxX, midY, boxX + box - 2, midY);
                 if (rowInfo->Collapsed) {
-                    dc.DrawLine(6 + indentX, startY + DEFAULT_ROW_HEADING_HEIGHT/2 + 4, 6 + indentX, startY + DEFAULT_ROW_HEADING_HEIGHT/2 - 4);
+                    dc.DrawLine(boxX + box/2, midY + box/2, boxX + box/2, midY - box/2);
                 }
                 dc.SetPen(penOutline);
                 dc.SetBrush(brush2);
@@ -2934,7 +3065,7 @@ void RowHeading::render( wxPaintEvent& event )
             Model* m = xLightsApp::GetFrame()->AllModels[rowInfo->element->GetModelName()];
             if (m != nullptr) {
                 if (m->GetDisplayAs() == DisplayAsType::ModelGroup) {
-                    dc.DrawBitmap(model_group_icon.GetBitmapFor(this), getWidth() - ICON_SPACE, startY + 3, true);
+                    DrawRowIcon(dc, model_group_icon, startY);
                 } else if (StartsWith(m->GetStringType(), "Single Color") || m->GetStringType() == "Node Single Color") {
                     if (m->GetNodeCount() > 0) {
                         xlColor color;
@@ -2950,34 +3081,13 @@ void RowHeading::render( wxPaintEvent& event )
                         }
                         dc.SetPen(*wxBLACK_PEN);
                         dc.SetBrush(wxBrush(xlColorToWxColour(color)));
-                        dc.DrawRectangle(getWidth() - FromDIP(21), startY + 5, FromDIP(12), FromDIP(12));
+                        dc.DrawRectangle(getWidth() - FromDIP(21), startY + (DEFAULT_ROW_HEADING_HEIGHT - FromDIP(12)) / 2, FromDIP(12), FromDIP(12));
                         dc.SetPen(penOutline);
                         dc.SetBrush(brush2);
                     }
                 }
 
-                bool hasEffects = rowInfo->element->HasEffects();
-                if (!hasEffects && groupEffectIndicator && m->GetDisplayAs() == DisplayAsType::ModelGroup) {
-                    // model groups are only marked if model group has direct effects or the model with effects is otherwise hidden in the view
-                    if (!groupLookupsBuilt) {
-                        BuildGroupEffectLookups(mSequenceElements, masterByName, visibleInView);
-                        groupLookupsBuilt = true;
-                    }
-                    ModelGroup* mg = dynamic_cast<ModelGroup*>(m);
-                    for (const auto& member : mg->ModelNames()) {
-                        auto found = masterByName.find(member);
-                        if (found == masterByName.end()) {
-                            continue;
-                        }
-                        ModelElement* mm = dynamic_cast<ModelElement*>(found->second);
-                        if (mm != nullptr && !visibleInView.contains(member) && mm->HasEffects()) {
-                            hasEffects = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (hasEffects) {
+                if (mDrawnMarks[i].hasEffects) {
                     dc.SetPen(effectNoticePen);
                     dc.SetBrush(effectNoticeBrush);
                     dc.DrawRectangle(getWidth() - effectNoticeWidth, startY, effectNoticeWidth, getHeight());
@@ -2991,25 +3101,25 @@ void RowHeading::render( wxPaintEvent& event )
                 dc.SetPen(*wxBLACK_PEN);
                 if (ti->GetActive()) {
                     dc.SetBrush(*wxWHITE_BRUSH);
-                    dc.DrawCircle(7,startY + DEFAULT_ROW_HEADING_HEIGHT/2,5);
+                    dc.DrawCircle(FromDIP(7), startY + DEFAULT_ROW_HEADING_HEIGHT/2, FromDIP(5));
 
                     dc.SetBrush(*wxGREY_BRUSH);
-                    dc.DrawCircle(7,startY + DEFAULT_ROW_HEADING_HEIGHT/2,2);
+                    dc.DrawCircle(FromDIP(7), startY + DEFAULT_ROW_HEADING_HEIGHT/2, FromDIP(2));
                 } else {
                     dc.SetBrush(*wxWHITE_BRUSH);
-                    dc.DrawCircle(7,startY + DEFAULT_ROW_HEADING_HEIGHT/2,5);
+                    dc.DrawCircle(FromDIP(7), startY + DEFAULT_ROW_HEADING_HEIGHT/2, FromDIP(5));
                 }
                 dc.SetPen(penOutline);
                 dc.SetBrush(brush2);
                 
                 if (ti->GetSubType() == "FPP Commands") {
-                    dc.DrawBitmap(fppCommand_icon.GetBitmapFor(this), getWidth() - ICON_SPACE, startY + 3, true);
+                    DrawRowIcon(dc, fppCommand_icon, startY);
                 } else if (ti->GetSubType() == "FPP Effects") {
-                    dc.DrawBitmap(fppEffect_icon.GetBitmapFor(this), getWidth() - ICON_SPACE, startY + 3, true);
+                    DrawRowIcon(dc, fppEffect_icon, startY);
                 } else if (rowInfo->element->GetEffectLayerCount() == 2) {
-                    dc.DrawBitmap(papagayox_icon.GetBitmapFor(this), getWidth() - ICON_SPACE, startY + 3, true);
+                    DrawRowIcon(dc, papagayox_icon, startY);
                 } else if (rowInfo->element->GetEffectLayerCount() > 2) {
-                    dc.DrawBitmap(papagayo_icon.GetBitmapFor(this), getWidth() - ICON_SPACE, startY + 3, true);
+                    DrawRowIcon(dc, papagayo_icon, startY);
                 }
             }
         }

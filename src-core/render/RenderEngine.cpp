@@ -38,6 +38,7 @@
 #include "SequenceElements.h"
 #include "SequenceFile.h"
 #include "effects/RenderableEffect.h"
+#include "effects/DuplicateEffect.h"
 #include "effects/EffectManager.h"
 #include "effects/VideoEffect.h"
 #include "IRenderJobStatus.h"
@@ -1270,6 +1271,43 @@ public:
         return mainBuffer;
     }
 
+    // Only for a row that depends on no other, before its job is pushed, in a render
+    // that has just swapped in empty storage.
+    void ChooseDirectOutput()
+    {
+        constexpr size_t MIN_CHANNELS = 65536;
+        if (mainBuffer == nullptr || !subModelInfos.empty() || !nodeBuffers.empty()) {
+            return;
+        }
+        const Model* model = mainBuffer->GetModel();
+        if (model == nullptr || model->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            return;
+        }
+        const size_t numChannels = seqData->NumChannels();
+        const auto& nodes = mainBuffer->BufferForLayer(0, -1).GetNodes();
+        size_t start = numChannels;
+        size_t end = 0;
+        for (const auto& n : nodes) {
+            if (n == nullptr || (size_t)n->ActChan + n->GetChanCount() > numChannels) {
+                return;
+            }
+            start = std::min(start, (size_t)n->ActChan);
+            end = std::max(end, (size_t)n->ActChan + n->GetChanCount());
+        }
+        if (end < start + MIN_CHANNELS) {
+            return;
+        }
+        // The whole span gets written, and a gap in it could be another row's.
+        std::vector<bool> owned(end - start);
+        for (const auto& n : nodes) {
+            std::fill_n(owned.begin() + (n->ActChan - start), n->GetChanCount(), true);
+        }
+        if (std::find(owned.begin(), owned.end(), false) == owned.end()) {
+            directStart = start;
+            directEnd = end;
+        }
+    }
+
     void setRenderRange(int start, int end) {
         startFrame = start;
         endFrame = end;
@@ -1368,7 +1406,7 @@ public:
                 // we are mirroring another model ... so find the right effect on that model/layer
                 Effect* orig = ef;
                 
-                ef = findEffectForFrame(orig->GetSetting("E_CHOICE_Duplicate_Model"), orig->GetSettings().GetInt("E_SPINCTRL_Duplicate_Layer"), frame);
+                ef = findEffectForFrame(orig->GetSetting("E_CHOICE_Duplicate_Model"), orig->GetSettings().GetInt("E_SPINCTRL_Duplicate_Layer", DuplicateEffect::sLayerDefault), frame);
 
                 if (ef != nullptr) {
 
@@ -1459,6 +1497,9 @@ public:
                 if (ef == nullptr && !hold && buffer == mainBuffer) {
                     ReleaseFreeSlotLayer(layer);
                 }
+            }
+            if (ef == nullptr) {
+                buffer->SetLayerSource(layer, PixelBufferClass::LayerSource::None);
             }
             if (ef == nullptr && !hold) {
                 // A clone starts every frame with no current effect, so an
@@ -1731,7 +1772,11 @@ public:
                 }
             }
             { StageTimer st(profRender ? &profile.getColorsNs : nullptr);
-              buffer->GetColors(&((*seqData)[frame][0]), rangeRestriction, seqData->NumChannels()); }
+              if (directEnd != 0) {
+                  OutputDirect(buffer, frame);
+              } else {
+                  buffer->GetColors(&((*seqData)[frame][0]), rangeRestriction, seqData->NumChannels());
+              } }
 
             if (xldbgEffSumMatch(el->GetFullName())) {
                 // hash only this row's actual node channels — the model span
@@ -1852,11 +1897,31 @@ public:
         return true;
     }
 
+    // Writes a direct row's frame (see ChooseDirectOutput). GetColors changes the
+    // nodes, so it runs once, into memory WriteFrame can also fall back to.
+    void OutputDirect(PixelBufferClass* buffer, int frame) {
+        constexpr size_t PAGE = SequenceData::DIRECT_WRITE_PAGE;
+        const unsigned int numChannels = seqData->NumChannels();
+        // The data can be re-created with fewer channels under a live render job.
+        if (directEnd > numChannels) {
+            return;
+        }
+        // Only the row's pages are touched; make_unique would clear the whole frame.
+        std::unique_ptr<unsigned char[]> scratch(new unsigned char[numChannels + PAGE]);
+        // at the same offset in a page as the frame
+        unsigned char* row = scratch.get();
+        row += ((uintptr_t)&((*seqData)[frame][0]) - (uintptr_t)row) % PAGE;
+        memset(row + directStart, 0, directEnd - directStart);
+        buffer->GetColors(row, rangeRestriction, numChannels);
+        seqData->WriteFrame(frame, directStart, row + directStart, directEnd - directStart);
+    }
+
     // Loads the frame's sequence data into `layer`. The counts go where the
     // time does, so frames a parallel window renders on pool workers count too.
     void LoadSeqData(PixelBufferClass* buffer, int layer, int frame) {
         StageTimer st(profRender ? &profile.setColorsNs : nullptr);
-        const bool skipped = buffer->SetColors(layer, &((*seqData)[frame][0]), seqData->NumChannels());
+        // Nothing earlier in the render writes a direct row's channels, and they were just cleared.
+        const bool skipped = buffer->SetColors(layer, &((*seqData)[frame][0]), seqData->NumChannels(), directEnd != 0);
         if (profRender) {
             profile.setColorsCalls++;
             if (skipped) {
@@ -3991,6 +4056,11 @@ private:
             }
         }
         buffer->SetLayerSettings(layer, settingsMap, layerEnabled);
+        // Asked of the effect that renders, so a Duplicate counts as what it copies.
+        const int eidx = el != nullptr ? el->GetEffectIndex() : -1;
+        buffer->SetLayerSource(layer, eidx == -1 ? PixelBufferClass::LayerSource::None
+                                      : eidx == EffectManager::eff_DMX || eidx == EffectManager::eff_SFX ? PixelBufferClass::LayerSource::Machine
+                                                                                                         : PixelBufferClass::LayerSource::Pixels);
         if (el != nullptr) {
             xlColorVector newcolors;
             xlColorCurveVector newcc;
@@ -4105,6 +4175,9 @@ private:
     RenderContext *_ctx;
     RenderEngine *_engine;
     SequenceData *seqData;
+    // The channels OutputDirect writes; directEnd is 0 for every other row.
+    size_t directStart = 0;
+    size_t directEnd = 0;
     SequenceElements *_seqElements;
     ChannelRestriction rangeRestriction;
     bool supportsModelBlending;
@@ -4479,6 +4552,25 @@ void RenderEngine::MakeGroupNodes(SequenceElements& seqElements,
     }
 }
 
+// Each row's job widens to the range that is dirty on it (RenderJob::ComputeRenderRange).
+static void WidenToDirtyRanges(SequenceElements& seqElements, const SequenceData& seqData, const std::list<Model*>& rows,
+                               int& startFrame, int& endFrame) {
+    const int frameTime = seqData.FrameTime();
+    for (const Model* m : rows) {
+        const Element* el = seqElements.GetElement(m->GetName());
+        int st = -1, ed = -1;
+        if (el != nullptr) {
+            el->GetDirtyRange(st, ed);
+        }
+        if (st != -1 && frameTime > 0) {
+            startFrame = std::min(startFrame, st / frameTime);
+            endFrame = std::max(endFrame, ed / frameTime);
+        }
+    }
+    startFrame = std::max(startFrame, 0);
+    endFrame = std::clamp(endFrame, 0, std::max((int)seqData.NumFrames() - 1, 0));
+}
+
 void RenderEngine::Render(SequenceElements& seqElements,
                           SequenceData& seqData,
                           const std::list<Model*> models,
@@ -4518,6 +4610,11 @@ void RenderEngine::Render(SequenceElements& seqElements,
     pi->startFrame = startFrame;
     pi->endFrame = endFrame;
     pi->seqData = &seqData;
+    if (seqData.NeedsStorageToWrite()) {
+        pi->firstWritten = startFrame;
+        pi->lastWritten = endFrame;
+        WidenToDirtyRanges(seqElements, seqData, models, pi->firstWritten, pi->lastWritten);
+    }
     pi->heldChannels = CollectHeldChannels(GetRenderTree().GetModels());
     _renderProgressInfo.push_back(pi);
     // The status timer is a wxTimer - it has to be started from here, never
@@ -4968,6 +5065,7 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     // A full-range render with nothing to render leaves the data alone, as it
     // always has.
     const bool nothingToRender = numRows == 0 && restrictToModels.empty();
+    bool directOutput = false;
     if (clear && endFrame >= startFrame && !nothingToRender) {
         // A full clear touches every byte of every frame (tens of GB on a large
         // show), so frames are cleared in parallel; each frame is independent.
@@ -4983,10 +5081,11 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
             }
         };
         const int numClearFrames = endFrame - startFrame + 1;
-        // Writing zeros through a file-backed sequence (iPad) costs as much as
+        // Writing zeros through a file-backed sequence (iPad, big ones on a Mac) costs as much as
         // the render and fills memory with dirty pages, so swap the storage.
         const bool wholeSequence = restrictToModels.empty() && startFrame == 0 && endFrame == (int)seqData.NumFrames() - 1;
         if (wholeSequence && seqData.ZeroFileBackedBlocks()) {
+            directOutput = seqData.PrefersDirectWrites();
             logger_render->debug("Sequence data replaced with empty storage.");
         } else if (numClearFrames >= 64) {
             parallel_for(startFrame, endFrame + 1, zeroFrame, 16);
@@ -5094,6 +5193,9 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     // start rendering while we finish setup on the rest.
     for (row = 0; row < (size_t)numRows; ++row) {
         if (jobs[row] && !hasUpstream[row]) {
+            if (directOutput) {
+                jobs[row]->ChooseDirectOutput();
+            }
             jobs[row]->setPreviousFrameDone(END_OF_RENDER_FRAME);
             _jobPool.PushJob(jobs[row]);
         }
@@ -5144,6 +5246,52 @@ static void addModelsFrom(std::list<Model*> &models, const std::list<Model *> &t
             models.push_back(*it);
         }
     }
+}
+
+bool RenderEngine::HasStorageFor(SequenceElements& seqElements, const SequenceData& seqData, const std::list<Model*>& rows,
+                                 const Model* edited, int startFrame, int endFrame) {
+    if (!seqData.NeedsStorageToWrite()) {
+        return true;
+    }
+    WidenToDirtyRanges(seqElements, seqData, rows, startFrame, endFrame);
+
+    // What the renders already started will write still counts as free until they have.
+    std::vector<std::pair<int, int>> promised;
+    for (const RenderProgressInfo* rpi : _renderProgressInfo) {
+        if (rpi->seqData == &seqData && !rpi->completed.load() && !rpi->abortRequested.load()) {
+            promised.emplace_back(rpi->firstWritten, rpi->lastWritten);
+        }
+    }
+    std::sort(promised.begin(), promised.end());
+    unsigned int promisedFrames = 0;
+    int next = 0; // the first frame not counted yet
+    for (const auto& [first, last] : promised) {
+        const int from = std::max(first, next);
+        if (from <= last) {
+            const int shared = std::max(0, std::min(last, endFrame) - std::max(from, startFrame) + 1);
+            promisedFrames += last - from + 1 - shared;
+            next = last + 1;
+        }
+    }
+
+    const auto storage = seqData.StorageToWrite(startFrame, endFrame, false, promisedFrames);
+    if (storage.Enough()) {
+        return true;
+    }
+    spdlog::error("Frames {} to {} were not rendered, not enough free storage. {}", startFrame, endFrame, storage.Text());
+    for (const Model* m : rows) {
+        if (Element* el = seqElements.GetElement(m->GetName())) {
+            int changes, st, ed;
+            el->GetAndResetDirtyRange(changes, st, ed);
+            if (st != -1 || m == edited) {
+                NoteRowSetup(m->GetName(), startFrame, endFrame, false);
+            }
+        }
+    }
+    if (_onStorageShort) {
+        _onStorageShort(storage);
+    }
+    return false;
 }
 
 void RenderEngine::RenderDirtyModels(SequenceElements& _sequenceElements, SequenceData& _seqData,
@@ -5205,13 +5353,18 @@ void RenderEngine::RenderDirtyModels(SequenceElements& _sequenceElements, Sequen
     if (endframe >= (int)_seqData.NumFrames()) {
         endframe = _seqData.NumFrames() - 1;
     }
-    if (endframe < startframe) {
+    if (endframe < startframe || !HasStorageFor(_sequenceElements, _seqData, models, nullptr, startframe, endframe)) {
         return;
     }
     Render(_sequenceElements, _seqData, models, restricts, startframe, endframe, nullptr, true, [] (bool) {});
 }
 
 void RenderEngine::SignalAbort() {
+    // Batches that have finished but are not drained yet keep their result when there is
+    // nothing else to stop. Otherwise a stopped edit can have blanked some of their frames.
+    if (std::all_of(_renderProgressInfo.begin(), _renderProgressInfo.end(), [](const RenderProgressInfo* rpi) { return rpi->completed.load(); })) {
+        return;
+    }
     for (auto rpi : _renderProgressInfo) {
         // Reaches a batch whose setup has not run yet, which owns no jobs to
         // abort. Without this the setup would go on to build and run the render
@@ -5280,6 +5433,18 @@ void RenderEngine::RenderEffectForModel(const std::string &model, int startms, i
     }
     for (const auto& it : _renderTree.data) {
         if (it->model->GetName() == model) {
+            // Before anything is stopped, and for the range of the batches taken over below too.
+            int firstFrame = startframe;
+            int lastFrame = endframe;
+            for (const RenderProgressInfo* rpi : _renderProgressInfo) {
+                if (std::find(rpi->restriction.begin(), rpi->restriction.end(), it->model) != rpi->restriction.end()) {
+                    firstFrame = std::min(firstFrame, rpi->startFrame);
+                    lastFrame = std::max(lastFrame, rpi->endFrame);
+                }
+            }
+            if (!HasStorageFor(_sequenceElements, _seqData, it->renderOrder, it->model, firstFrame, lastFrame)) {
+                return;
+            }
 
             for (const auto& it2 : _renderProgressInfo) {
                 RenderProgressInfo *rpi = it2;
@@ -5632,11 +5797,11 @@ void RenderEngine::RequeueJob(Job* job) {
     _jobPool.PushJob(job);
 }
 
-bool RenderEngine::HandleMemoryWarning() {
+bool RenderEngine::HandleMemoryWarning(bool mayAbort) {
     RenderMemoryGovernor& gov = RenderMemoryGovernor::Get();
     gov.NoteSystemPressure();
     ReleaseSetupMemory();
-    if (!gov.OverHardLimit()) {
+    if (!mayAbort || !gov.OverHardLimit()) {
         for (auto rpi : _renderProgressInfo) {
             for (size_t row = 0; row < (size_t)rpi->numRows; ++row) {
                 if (rpi->jobs[row]) {
@@ -5686,7 +5851,7 @@ void RenderEngine::SetMemoryLimitOverrideMB(long mb) {
     RenderMemoryGovernor::Get().SetLimitOverrideMB(mb);
 }
 
-void RenderEngine::ClearMemoryWarningForTests() {
+void RenderEngine::EndMemoryWarning() {
     RenderMemoryGovernor::Get().ClearSystemPressure();
 }
 

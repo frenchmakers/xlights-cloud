@@ -60,6 +60,8 @@ bool ValidLayoutName(const std::string& name, std::string& why) {
 
 namespace {
 
+constexpr const char* kNewModelLayoutGroup = "Default";
+
 // What CreateDefaultModel builds. It reports anything else through a dialog,
 // so the types are checked here first.
 struct ModelTypeInfo {
@@ -90,6 +92,9 @@ const ModelTypeInfo kModelTypes[] = {
     { "DmxSnow", "DMX snow machine" },
     { "DmxBubble", "DMX bubble machine" },
     { "DmxLightBar", "DMX light bar, blinder, moving bar or other multi-cell fixture" },
+    { "DmxBlinder", "DMX blinder: a DmxLightBar that starts as 2 x 2 white cells" },
+    { "DmxStrobeBar", "DMX strobe bar: a DmxLightBar that starts as 8 white cells" },
+    { "DmxMovingBar", "DMX moving bar: a DmxLightBar that starts as 8 RGBW cells that tilt" },
     { "Icicles", "Icicles" },
     { "Image", "A picture shown in the layout" },
     { "Label", "A text label" },
@@ -236,10 +241,24 @@ bool ReadNames(const nlohmann::json& args, const char* key, std::vector<std::str
     return true;
 }
 
+// What addModel gives a new model, without its name and type.
+std::map<std::string, std::string> NewModelAttributes(Model* m) {
+    std::map<std::string, std::string> out;
+    pugi::xml_document doc = XmlSerializer().SerializeModel(m);
+    for (pugi::xml_attribute a : doc.document_element().child("model").attributes()) {
+        const std::string n = a.name();
+        if (n == "name" || n == "DisplayAs" || LayoutRecords::IsBookkeepingAttribute(n)) continue;
+        out[n] = a.value();
+    }
+    out["LayoutGroup"] = kNewModelLayoutGroup;
+    return out;
+}
+
 // ---- listModelTypes ------------------------------------------------------
 
 SeqAutomationResult CmdListModelTypes(ISeqAutomationHost& host, const nlohmann::json& args) {
     (void)args;
+    const NoAppWork quiet(host);
     ModelManager& mm = host.Show().AllModels;
     nlohmann::json types = nlohmann::json::array();
     for (const auto& t : kModelTypes) {
@@ -248,14 +267,7 @@ SeqAutomationResult CmdListModelTypes(ISeqAutomationHost& host, const nlohmann::
         j["description"] = t.description;
         Model* m = mm.CreateDefaultModel(t.type);
         if (m != nullptr) {
-            pugi::xml_document doc = XmlSerializer().SerializeModel(m);
-            nlohmann::json attrs = nlohmann::json::object();
-            for (pugi::xml_attribute a : doc.document_element().child("model").attributes()) {
-                const std::string n = a.name();
-                if (n == "name" || n == "DisplayAs" || LayoutRecords::IsBookkeepingAttribute(n)) continue;
-                attrs[n] = a.value();
-            }
-            j["defaults"] = attrs;
+            j["defaults"] = NewModelAttributes(m);
             delete m;
         }
         types.push_back(j);
@@ -335,13 +347,9 @@ SeqAutomationResult CmdDescribeModelType(ISeqAutomationHost& host, const nlohman
     std::map<std::string, std::string> defaults;
     std::vector<std::string> styles;
     nlohmann::json subModels = nlohmann::json::array();
+    const NoAppWork quiet(host);
     if (Model* m = host.Show().AllModels.CreateDefaultModel(type)) {
-        pugi::xml_document doc = XmlSerializer().SerializeModel(m);
-        for (pugi::xml_attribute a : doc.document_element().child("model").attributes()) {
-            const std::string n = a.name();
-            if (n == "name" || n == "DisplayAs" || LayoutRecords::IsBookkeepingAttribute(n)) continue;
-            defaults[n] = a.value();
-        }
+        defaults = NewModelAttributes(m);
         styles = m->GetBufferStyles();
         for (const auto& d : m->GetDefaultSubModels()) subModels.push_back({ { "name", d.name }, { "lines", d.lines }, { "bufferStyle", d.bufferStyle } });
         delete m;
@@ -392,10 +400,12 @@ SeqAutomationResult CmdDescribeModelType(ISeqAutomationHost& host, const nlohman
 
 SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const nlohmann::json& spec, const std::string& at, nlohmann::json& made) {
     if (!spec.is_object()) return BadArgs(at + "must be an object.");
+    const NoAppWork quiet(host);
     std::string err;
     const std::string type = StringOr(spec, "type", "", err);
     const std::string wanted = StringOr(spec, "name", "", err);
-    const std::string layoutGroup = StringOr(spec, "layoutGroup", "", err);
+    std::string layoutGroup = StringOr(spec, "layoutGroup", "", err);
+    if (layoutGroup.empty()) layoutGroup = kNewModelLayoutGroup;
     if (!err.empty()) return BadArgs(at + err);
     if (type.empty()) return BadArgs(at + "'type' is required (see listModelTypes).");
     if (!KnownModelType(type)) return BadArgs(at + "'" + type + "' is not a model type addModel makes; see listModelTypes. Nothing was changed.");
@@ -421,7 +431,7 @@ SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const 
 
     pugi::xml_node rec = LayoutSection(root, LayoutKind::Model).append_copy(src);
     LayoutObjectId::Write(rec, LayoutObjectId::Generate());
-    if (!layoutGroup.empty()) LayoutRecords::SetAttribute(rec, "LayoutGroup", layoutGroup);
+    LayoutRecords::SetAttribute(rec, "LayoutGroup", layoutGroup);
     if (spec.contains("attributes") && !spec["attributes"].is_null()) {
         if (!spec["attributes"].is_object()) return BadArgs(at + "'attributes' must be an object of key -> value.");
         for (auto& [key, val] : spec["attributes"].items()) {
@@ -483,6 +493,7 @@ SeqAutomationResult CmdAddModel(ISeqAutomationHost& host, const nlohmann::json& 
     const bool many = args.contains("models");
     if (many) {
         if (!args["models"].is_array() || args["models"].empty()) return BadArgs("'models' must be a non-empty array of {type, name?, layoutGroup?, attributes?, center?}.");
+        if (auto bad = CheckBesideArray(args, "models", false); bad.code != 0) return bad;
         for (const auto& s : args["models"]) specs.push_back(s);
     } else {
         specs.push_back(args);
@@ -684,7 +695,7 @@ bool GroupReaches(pugi::xml_node root, const std::string& from, const std::strin
     return false;
 }
 
-SeqAutomationResult CmdSetGroup(ISeqAutomationHost& host, const nlohmann::json& args) {
+SeqAutomationResult PrepareGroup(ISeqAutomationHost& host, const nlohmann::json& args, LayoutItemEdit& out) {
     std::string err;
     const std::string name = StringOr(args, "name", "", err);
     const bool create = BoolOr(args, "create", false, err);
@@ -697,7 +708,9 @@ SeqAutomationResult CmdSetGroup(ISeqAutomationHost& host, const nlohmann::json& 
     if (setMembers && (!add.empty() || !remove.empty())) return BadArgs("Use 'members' (the whole list) or 'addMembers' / 'removeMembers', not both.");
     if (args.contains("attributes") && !args["attributes"].is_null() && !args["attributes"].is_object()) return BadArgs("'attributes' must be an object of key -> value.");
 
-    return RunLayoutEdit(host, LabelOr(args, (create ? "Add group " : "Edit group ") + name), [&](pugi::xml_node root) -> SeqAutomationResult {
+    out.name = name;
+    out.label = (create ? "Add group " : "Edit group ") + name;
+    out.edit = [=, &host](pugi::xml_node root) -> SeqAutomationResult {
         LayoutKind kind = LayoutKind::Group;
         pugi::xml_node rec = FindLayoutRecord(root, name, std::nullopt, kind);
         if (rec && kind != LayoutKind::Group) return Refused("'" + name + "' is a " + LayoutKindName(kind) + ", not a group.");
@@ -757,7 +770,12 @@ SeqAutomationResult CmdSetGroup(ISeqAutomationHost& host, const nlohmann::json& 
         body["created"] = create;
         body["members"] = LayoutRecords::SplitMembers(rec.attribute("models").value());
         return Ok(body);
-    });
+    };
+    return Ok();
+}
+
+SeqAutomationResult CmdSetGroup(ISeqAutomationHost& host, const nlohmann::json& args) {
+    return RunLayoutItems(host, args, "groups", "Set groups", false, [&host](const nlohmann::json& item, LayoutItemEdit& out) { return PrepareGroup(host, item, out); });
 }
 
 } // namespace
@@ -791,7 +809,7 @@ void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
                               nlohmann::json::parse(R"({"type":"object","properties":{
                         "type":{"type":"string","description":"A type from listModelTypes, for example \"Arches\" or \"Matrix\"."},
                         "name":{"type":"string","description":"The name; refused (409) when taken. Made unique when left out."},
-                        "layoutGroup":{"type":"string","description":"The layout preview group, for example \"Default\"."},
+                        "layoutGroup":{"type":"string","description":"The preview the model is in (default \"Default\", the house preview)."},
                         "attributes":{"type":"object","description":"key -> value; null removes the attribute."},
                         "center":{"type":"object","description":"Where to put it: the same 'center' as setModelLocation and getLayout (world units, y up, unless 'units' is given); omitted axes stay at 0. Size, rotation and end points are set afterwards with setModelLocation.","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"units":{"type":"string","enum":["ft","in","m","cm"],"description":"Same as the 'units' beside center."}},"required":["x","y"]},
                         "units":{"type":"string","enum":["ft","in","m","cm"],"description":"Give center in feet, inches, metres or centimetres from the world origin instead of world units, converted with the layout's ruler (getLayout 'scale'). Refused (409) when the layout has no ruler; add one with addViewObject type Ruler."},
@@ -834,7 +852,7 @@ void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
                                 "Create or edit a model group as one layout undo step. 'members' replaces the member list; "
                                 "'addMembers' / 'removeMembers' change it. Members are models, groups or \"Model/SubModel\" and "
                                 "must exist; a group can't contain itself, directly or through another group. A new group needs "
-                                "create:true. Needs an edit session asked for with \"layout\": true.",
+                                "create:true. Needs name, or 'groups' to set several at once. Needs an edit session asked for with \"layout\": true.",
                                 nlohmann::json::parse(R"({"type":"object","properties":{
                         "name":{"type":"string","description":"The group."},
                         "create":{"type":"boolean","description":"Make a new group (409 when it exists). Without it the group must exist."},
@@ -843,7 +861,8 @@ void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
                         "removeMembers":{"type":"array","items":{"type":"string"}},
                         "layoutGroup":{"type":"string","description":"The layout preview group."},
                         "attributes":{"type":"object","description":"Other group attributes (describeModelType with type \"ModelGroup\" explains them); null removes one."},
-                        "label":{"type":"string"}},"required":["name"]})"),
+                        "groups":{"type":"array","description":"Set several in one call and one undo step, all or nothing: each item takes the fields above, which may not be given beside the array, and a group only once. A later one may have an earlier new one as a member.","items":{"type":"object"}},
+                        "label":{"type":"string"}}})"),
                                 &CmdSetGroup, true, false, false };
     group.layout = true;
     out.push_back(std::move(group));

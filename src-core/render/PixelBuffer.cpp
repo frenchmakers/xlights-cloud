@@ -199,7 +199,7 @@ namespace {
 #ifdef __clang__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused"
-#else
+#elif defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
 #endif
@@ -237,7 +237,7 @@ namespace {
     }
 #ifdef __clang__
 #pragma clang diagnostic pop
-#else
+#elif defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
 
@@ -561,7 +561,7 @@ namespace {
         return (boundMin.x < p.x && boundMin.y < p.y) && (p.x < boundMax.x && p.y < boundMax.y);
     }
     Vec2D project(const Vec2D& p) {
-        return p * Vec2D(1.0, -1.2) + Vec2D(0.0, -0.02);
+        return p * Vec2D(1.0f, -1.2f) + Vec2D(0.0f, -0.02f);
     }
     xlColor bgColor(const Vec2D& p, Vec2D& pto, const ColorBuffer& cb) {
         xlColor c = xlBLACK;
@@ -758,7 +758,7 @@ namespace {
             return lessThan(boundMin, p) && lessThan(p, boundMax);
         }
         Vec2D project_for_swap(const Vec2D& p) {
-            return p * Vec2D(1.0, -1.2) + Vec2D(0.0, -0.02);
+            return p * Vec2D(1.0f, -1.2f) + Vec2D(0.0f, -0.02f);
         }
         xlColor bgColor(const Vec2D& p, const Vec2D& pfr, const Vec2D& pto, const ColorBuffer& toBuffer, const RenderBuffer* fromBuffer) {
             xlColor c = xlBLACK;
@@ -819,10 +819,10 @@ namespace {
     namespace ShatterTransitionCode {
         // procedural white noise
         Vec2D hash2(const Vec2D& p) {
-            double a = dot(p, Vec2D(127.1, 311.7));
-            double b = dot(p, Vec2D(269.5, 183.3));
+            double a = dot(p, Vec2D(127.1f, 311.7f));
+            double b = dot(p, Vec2D(269.5f, 183.3f));
             Vec2D c(RenderBuffer::sin(a), RenderBuffer::sin(b));
-            Vec2D d(4958.5453 * c);
+            Vec2D d(4958.5453f * c);
             double dummy1, dummy2;
             return Vec2D(std::modf(d.x, &dummy1), std::modf(d.y, &dummy2));
         }
@@ -871,7 +871,7 @@ namespace {
 
         float transition = 1.f;
         if (originalShard.Dist(currentShard) < 0.0001)
-            transition = SmoothStep(0.70, 1.0, progress);
+            transition = SmoothStep(0.70f, 1.0f, progress);
 
         xlColor toColor = tex2D(cb, c4);
         xlColor fromColor = (rb1 == nullptr) ? xlBLACK : tex2D(*rb1, s, t);
@@ -1039,6 +1039,20 @@ void PixelBufferClass::reset(int nlayers, int timing, bool isNode) {
         layers[x]->BufferOffsetY = 0;
         layers[x]->stagger = 0;
         layers[x]->brightnessLevel = false;
+        if (x == 0) {
+            const Model* last = nullptr;
+            std::vector<uint32_t> blocked;
+            for (const auto& n : layers[0]->buffer.Nodes) {
+                if (n != nullptr && n->model != nullptr && n->model != last) {
+                    last = n->model;
+                    last->GetPixelBlockedChannels(blocked);
+                    if (!blocked.empty()) {
+                        break;
+                    }
+                }
+            }
+            hasBlockedChannels = !blocked.empty();
+        }
         if (layers[x]->built) {
             layers[x]->buffer.InitBuffer(layers[x]->BufferHt, layers[x]->BufferWi, layers[x]->bufferTransform, isNode);
             GPURenderUtils::setupRenderBuffer(this, &layers[x]->buffer, x);
@@ -2020,6 +2034,92 @@ static inline int roundInt(float r) {
     return tmp;
 }
 
+// Box blur with a (2 * d + 1) square window whose taps weigh innerWeight per
+// axis, except the two end taps, which weigh 1. Taps outside the buffer are
+// dropped. The weights are separable, so each row sums its columns first and then
+// those sums across; the only rounding is one truncating divide at the end, which
+// keeps the result identical to summing the whole window (and to the GPU kernels).
+static void smallBoxBlur(const xlColor* src, xlColor* dst, int w, int h, int d, int innerWeight) {
+    static_assert(sizeof(xlColor) == 4);
+    auto tapWeight = [d, innerWeight](int offset) { return (uint32_t)(std::abs(offset) < d ? innerWeight : 1); };
+    auto weightSum = [&](int pos, int size) {
+        uint32_t sum = 0;
+        for (int i = std::max(0, pos - d); i <= std::min(size - 1, pos + d); ++i) {
+            sum += tapWeight(i - pos);
+        }
+        return sum;
+    };
+
+    static thread_local std::vector<uint32_t> columnSums;
+    columnSums.resize((size_t)w * 4);
+    uint32_t* const cols = columnSums.data();
+
+    // Every pixel in [x0, x1) has its whole window inside the row.
+    const int x0 = std::min(d, w);
+    const int x1 = std::max(x0, w - d);
+
+    for (int y = 0; y < h; ++y) {
+        std::fill(columnSums.begin(), columnSums.end(), 0u);
+        for (int j = std::max(0, y - d); j <= std::min(h - 1, y + d); ++j) {
+            const uint32_t weight = tapWeight(j - y);
+            const uint8_t* row = reinterpret_cast<const uint8_t*>(src + (size_t)j * w);
+            for (int i = 0; i < w * 4; ++i) {
+                cols[i] += weight * row[i];
+            }
+        }
+        const uint32_t rowWeight = weightSum(y, h);
+        uint8_t* out = reinterpret_cast<uint8_t*>(dst + (size_t)y * w);
+
+        auto edgePixel = [&](int x) {
+            uint32_t sum[4] = { 0, 0, 0, 0 };
+            for (int i = std::max(0, x - d); i <= std::min(w - 1, x + d); ++i) {
+                const uint32_t weight = tapWeight(i - x);
+                for (int c = 0; c < 4; ++c) {
+                    sum[c] += weight * cols[i * 4 + c];
+                }
+            }
+            const uint32_t total = weightSum(x, w) * rowWeight;
+            for (int c = 0; c < 4; ++c) {
+                out[x * 4 + c] = (uint8_t)(sum[c] / total);
+            }
+        };
+        for (int x = 0; x < x0; ++x) {
+            edgePixel(x);
+        }
+        for (int x = x1; x < w; ++x) {
+            edgePixel(x);
+        }
+
+        // Multiplying by the rounded-up reciprocal equals the integer divide for
+        // every sum up to 255 * total while 255 * total * total < 2^32.
+        const uint32_t total = (uint32_t)(innerWeight * (2 * d - 1) + 2) * rowWeight;
+        const bool useReciprocal = total < 4096;
+        const uint64_t reciprocal = (1ULL << 32) / total + 1;
+        if (d == 1 && useReciprocal) {
+            // Blur 2 and 3, written so that it vectorises.
+            for (int i = x0 * 4; i < x1 * 4; ++i) {
+                const uint32_t sum = cols[i - 4] + (uint32_t)innerWeight * cols[i] + cols[i + 4];
+                out[i] = (uint8_t)((sum * reciprocal) >> 32);
+            }
+            continue;
+        }
+        for (int x = x0; x < x1; ++x) {
+            uint32_t sum[4];
+            for (int c = 0; c < 4; ++c) {
+                sum[c] = cols[(x - d) * 4 + c] + cols[(x + d) * 4 + c];
+            }
+            for (int i = x - d + 1; i < x + d; ++i) {
+                for (int c = 0; c < 4; ++c) {
+                    sum[c] += (uint32_t)innerWeight * cols[i * 4 + c];
+                }
+            }
+            for (int c = 0; c < 4; ++c) {
+                out[x * 4 + c] = (uint8_t)(useReciprocal ? (sum[c] * reciprocal) >> 32 : sum[c] / total);
+            }
+        }
+    }
+}
+
 void PixelBufferClass::Blur(LayerInfo* layer, float offset) {
     int b;
     if (layer->BlurValueCurve.IsActive()) {
@@ -2063,21 +2163,17 @@ void PixelBufferClass::Blur(LayerInfo* layer, float offset) {
         }
     } else {
         // small blur
-        int d;
-        int u;
-        if (b % 2 == 0) {
-            d = b / 2;
-            u = (b - 1) / 2;
-        } else {
-            d = (b - 1) / 2;
-            u = (b - 1) / 2;
-        }
+        // An even blur spans b + 1 taps and gives the two end taps half weight,
+        // so that the window stays centred and the image does not move.
+        const int d = b / 2;
+        const int innerWeight = (b % 2 == 0) ? 2 : 1;
         // If the buffer is already on the GPU (effects rendered there), do the box
         // blur on the GPU too so the whole chain stays in one command queue and we
         // avoid the block/download/CPU-blur/upload bounce. The GPU kernel is
-        // bit-identical to the CPU loop below (integer window sum). Returns false
-        // (-> CPU path) when the buffer is CPU-resident or GPU is unavailable.
-        if (GPURenderUtils::BoxBlur(&layer->buffer, d, u)) {
+        // bit-identical to the CPU loop below (integer weighted window sum).
+        // Returns false (-> CPU path) when the buffer is CPU-resident or GPU is
+        // unavailable.
+        if (GPURenderUtils::BoxBlur(&layer->buffer, d, innerWeight)) {
             return;
         }
         GPURenderUtils::waitForRenderCompletion(&layer->buffer);
@@ -2087,41 +2183,9 @@ void PixelBufferClass::Blur(LayerInfo* layer, float offset) {
         const int H = layer->BufferHt;
         if (!rb.dmx_buffer && W > 0 && H > 0 && rb.BufferWi == W && rb.BufferHt == H &&
             rb.transformScratch.size() >= (size_t)W * (size_t)H && rb.pixelVector.size() >= (size_t)W * (size_t)H) {
-            // Same window, same integer sums and same writes as the loop below,
-            // walked row by row over the snapshot instead of column by column
-            // through GetTransformScratchPixel/SetPixel. Reads come only from
-            // the snapshot, so the visiting order cannot change any result. On
-            // a wide group buffer the column-major walk touched a new row (and
-            // cache line) for every tap.
-            const xlColor* src = rb.transformScratch.data();
-            xlColor* dst = rb.pixels;
-            for (int y = 0; y < H; ++y) {
-                const int j0 = std::max(0, y - d);
-                const int j1 = std::min(H - 1, y + u);
-                for (int x = 0; x < W; ++x) {
-                    const int i0 = std::max(0, x - d);
-                    const int i1 = std::min(W - 1, x + u);
-                    int r = 0;
-                    int g = 0;
-                    int b2 = 0;
-                    int a = 0;
-                    for (int j = j0; j <= j1; ++j) {
-                        const xlColor* row = src + (size_t)j * W;
-                        for (int i = i0; i <= i1; ++i) {
-                            const xlColor& c = row[i];
-                            r += c.red;
-                            g += c.green;
-                            b2 += c.blue;
-                            a += c.alpha;
-                        }
-                    }
-                    int sm = (i1 - i0 + 1) * (j1 - j0 + 1);
-                    if (sm <= 0) {
-                        sm = 1;
-                    }
-                    dst[(size_t)y * W + x] = xlColor(r / sm, g / sm, b2 / sm, a / sm);
-                }
-            }
+            // Same result as the loop below, without a bounds check and a full
+            // window sum per pixel.
+            smallBoxBlur(rb.transformScratch.data(), rb.pixels, W, H, d, innerWeight);
             return;
         }
         for (int x = 0; x < layer->BufferWi; x++) {
@@ -2131,16 +2195,17 @@ void PixelBufferClass::Blur(LayerInfo* layer, float offset) {
                 int b2 = 0;
                 int a = 0;
                 int sm = 0;
-                for (int i = x - d; i <= x + u; i++) {
+                for (int i = x - d; i <= x + d; i++) {
                     if (i >= 0 && i < layer->BufferWi) {
-                        for (int j = y - d; j <= y + u; j++) {
+                        for (int j = y - d; j <= y + d; j++) {
                             if (j >= 0 && j < layer->BufferHt) {
                                 const xlColor& c = layer->buffer.GetTransformScratchPixel(i, j);
-                                r += c.red;
-                                g += c.green;
-                                b2 += c.blue;
-                                a += c.alpha;
-                                ++sm;
+                                const int wt = (std::abs(i - x) < d ? innerWeight : 1) * (std::abs(j - y) < d ? innerWeight : 1);
+                                r += wt * c.red;
+                                g += wt * c.green;
+                                b2 += wt * c.blue;
+                                a += wt * c.alpha;
+                                sm += wt;
                             }
                         }
                     }
@@ -2670,6 +2735,28 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
             inf->perModelMap.clear();
         }
     }
+}
+
+void PixelBufferClass::SetLayerSource(int layer, LayerSource source) {
+    LayerInfo* inf = layers[layer];
+    if (hasBlockedChannels && source == LayerSource::Machine && inf->source != LayerSource::Machine && inf->built) {
+        // A persistent or frozen effect starts from the pixels in the layer.
+        // What a pixel effect left on a blocked channel must not become the
+        // DMX or SFX effect's.
+        RenderBuffer& rb = inf->buffer;
+        GPURenderUtils::waitForRenderCompletion(&rb);
+        for (const uint32_t x : rb.blockedNodeIndices) {
+            for (const auto& c : rb.Nodes[x]->Coords) {
+                const size_t p = (size_t)c.bufY * rb.BufferWi + c.bufX;
+                if (c.bufX >= 0 && c.bufX < rb.BufferWi && c.bufY >= 0 && c.bufY < rb.BufferHt && p < rb.GetPixelCount()) {
+                    xlColor& px = rb.pixels[p];
+                    px.red = px.green = px.blue = 0;
+                }
+            }
+        }
+        inf->markWritten();
+    }
+    inf->source = source;
 }
 
 bool PixelBufferClass::IsPersistent(int layer) {
@@ -3726,10 +3813,11 @@ void PixelBufferClass::BuildInputMap(RenderBuffer& rb) {
 // and writes the colour they give to its own pixels, in node order. Loading
 // the same bytes into a layer that still holds the previous load (nothing has
 // written it since; see LayerInfo::Content) writes identical values, so when
-// the last load and this one both read all zeros the reload is skipped. Only
-// the channels the nodes read are checked: a group's span also covers gap
-// channels other rows own, which this row is not ordered against.
-bool PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned int numChannels) {
+// the last load and this one both read all zeros (or the caller says this one
+// would) the reload is skipped. Only the channels the nodes read are checked: a
+// group's span also covers gap channels other rows own, which this row is not
+// ordered against.
+bool PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned int numChannels, bool inputIsZero) {
     if ((size_t)layer >= layers.size())
         return false;
     // Set on both paths: the next CalcOutput blends channel nodes against it.
@@ -3737,7 +3825,7 @@ bool PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned
     BuildLayer(layer);
     LayerInfo* inf = layers[layer];
     if (inf->content == LayerInfo::Content::ZeroLoad && inf->zeroLoadNumChannels == numChannels &&
-        ChannelRangesAllZero(fdata, inf->zeroLoadRanges) && ZeroLoadCurvesUnchanged(inf->zeroLoadCurves)) {
+        (inputIsZero || ChannelRangesAllZero(fdata, inf->zeroLoadRanges)) && ZeroLoadCurvesUnchanged(inf->zeroLoadCurves)) {
         setColorsZeroSkips.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
@@ -4329,6 +4417,10 @@ void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii, int effe
                 BuildLayer(ii + 1);
                 layers[ii + 1]->readWhileIdle = true;
             }
+            // These transitions show the pixels below as this layer's own.
+            if (hasBlockedChannels && layers[ii]->source == LayerSource::Machine && layers[ii + 1]->source == LayerSource::Pixels) {
+                prevRB = nullptr;
+            }
         }
         if (!GPURenderUtils::Transitions(this, ii, prevRB)) {
             layers[ii]->renderTransitions(isFirstFrame, prevRB);
@@ -4344,6 +4436,78 @@ void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii, int effe
         // well so we won't commit it yet
         GPURenderUtils::commitRenderBuffer(&layers[ii]->buffer);
     }
+}
+
+bool PixelBufferClass::SetUpBlockedBlend(int EffectPeriod, const std::vector<bool>& validLayers, int saveLayer, bool saveToPixels, int dataLayer) {
+    LayerInfo* save = layers[saveLayer];
+    const bool canvas = saveToPixels && save->source != LayerSource::Machine;
+    if (canvas) {
+        save->blockedCeilingPeriod = -1;
+    }
+    const auto& blocked = save->buffer.blockedNodeIndices;
+    if (blocked.empty()) {
+        return false;
+    }
+    bool pixels = false;   // some layer must not raise them
+    bool machines = false; // some layer can have them on
+    for (size_t l = 0; l < validLayers.size() && l < layers.size(); ++l) {
+        if (!validLayers[l]) {
+            continue;
+        }
+        if ((int)l == dataLayer || layers[l]->source == LayerSource::Machine) {
+            machines = true;
+        } else {
+            pixels = true;
+            machines = machines || layers[l]->blockedCeilingPeriod == EffectPeriod;
+        }
+    }
+    blockedDataLayer = dataLayer;
+    if (canvas) {
+        if (!machines) {
+            return false; // no ceiling is one of 0
+        }
+        save->blockedCeiling.assign(blocked.size(), 0);
+        save->blockedCeilingPeriod = EffectPeriod;
+        blockedBlend = BlockedBlend::Record;
+        return true;
+    }
+    if (!pixels) {
+        return false;
+    }
+    if (!saveToPixels && !channelMixed) {
+        // Nodes that ignore the colour (Per Head, groups) are safe as they are.
+        const bool raw = std::any_of(blocked.begin(), blocked.end(), [&](uint32_t x) {
+            const auto* n = dynamic_cast<const DmxChannelNode*>(save->buffer.Nodes[x].get());
+            return n == nullptr || (n->GetKind() != DmxChannelNode::Kind::Zero && n->GetKind() != DmxChannelNode::Kind::Constant);
+        });
+        if (!raw) {
+            return false;
+        }
+    }
+    blockedBlend = BlockedBlend::Limit;
+    return true;
+}
+
+uint8_t PixelBufferClass::BlockedLimit(int layer, size_t idx, uint32_t node, int EffectPeriod, bool saveToPixels) const {
+    const LayerInfo* inf = layers[layer];
+    if (layer == blockedDataLayer) {
+        if (!saveToPixels || node >= inf->buffer.Nodes.size()) {
+            return 255;
+        }
+        // A head's channels can share a pixel here, but not a node.
+        const NodeBaseClass& n = *inf->buffer.Nodes[node];
+        xlColor c;
+        n.GetColor(c);
+        const DimmingCurve* curve = n.model != nullptr ? n.model->GetDimmingCurve() : nullptr;
+        if (curve != nullptr) {
+            curve->reverse(c);
+        }
+        return std::max(c.red, std::max(c.green, c.blue));
+    }
+    if (inf->source == LayerSource::Machine) {
+        return 255;
+    }
+    return inf->blockedCeilingPeriod == EffectPeriod && idx < inf->blockedCeiling.size() ? inf->blockedCeiling[idx] : 0;
 }
 
 void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& validLayers, int saveLayer, bool saveToPixels ) {
@@ -4483,7 +4647,11 @@ void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& val
             }
         }
     }
-    if (noGpuBlend || BlendsChannelValues() || channelFilter || !GPURenderUtils::BlendLayers(this, EffectPeriod, validLayers, saveLayer, saveToPixels)) {
+    // Pixel effects may not raise some channels of a fire machine; only the CPU
+    // blend knows which layer a value came from.
+    blockedBlend = BlockedBlend::Off;
+    const bool blockedNodes = hasBlockedChannels && SetUpBlockedBlend(EffectPeriod, validLayers, saveLayer, saveToPixels, dataLayer);
+    if (noGpuBlend || BlendsChannelValues() || channelFilter || blockedNodes || !GPURenderUtils::BlendLayers(this, EffectPeriod, validLayers, saveLayer, saveToPixels)) {
         for (int ii = (numLayers - 1); ii >= 0; --ii) {
             if (!validLayers[ii]) {
                 continue;
@@ -4495,6 +4663,7 @@ void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& val
     channelBlendLayer = -1;
     channelFilter = false;
     channelMixed = false;
+    blockedBlend = BlockedBlend::Off;
 }
 
 static int DecodeType(const std::string& type) {

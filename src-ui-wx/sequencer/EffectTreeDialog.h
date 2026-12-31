@@ -163,6 +163,8 @@ class EffectTreeDialog : public wxPanel
         void LoadGifImage(wxString const& path);
         void PlayGifImage();
         void StopGifImage();
+        void ShowPreviewBitmap(const wxBitmap& bitmap);
+        std::unique_ptr<wxBitmap> BlankPreview(int size) const;
         void DeleteGifImage(wxTreeItemId itemID);
         bool FixName(std::string& name);
         void FixDuplicatesInGroup(wxTreeItemId parent);
@@ -181,6 +183,7 @@ class EffectTreeDialog : public wxPanel
 
 public:
         bool IsInBaseSection(wxTreeItemId id) const;
+        bool IsGroupItem(const wxTreeItemId& id) const;
 
 };
 

@@ -15,8 +15,10 @@
 #include <wx/textdlg.h>
 #include <wx/colordlg.h>
 #include <wx/dcbuffer.h>
+#include <wx/renderer.h>
 
 #include "TimeLine.h"
+#include "TimingDialogLayout.h"
 #include "CollabOverlay.h"
 #include "Waveform.h"
 #include "MainSequencer.h"
@@ -43,19 +45,23 @@
 class ColorSwatchPanel : public wxPanel
 {
 public:
-    ColorSwatchPanel(wxWindow* parent, uint32_t colorARGB, int index, std::function<void(int)> onSelect)
-        : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxSize(28, 28), wxFULL_REPAINT_ON_RESIZE)
+    ColorSwatchPanel(wxWindow* parent, uint32_t colorARGB, int index, const wxString& name, std::function<void(int)> onSelect)
+        : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxFULL_REPAINT_ON_RESIZE)
         , _colorARGB(colorARGB)
         , _index(index)
         , _onSelect(std::move(onSelect))
     {
-        SetMinSize(wxSize(28, 28));
-        SetMaxSize(wxSize(28, 28));
+        SetName(name);
+        SetToolTip(name);
+        SetMinSize(FromDIP(wxSize(30, 30)));
         SetBackgroundStyle(wxBG_STYLE_PAINT);
         SetCursor(wxCursor(wxCURSOR_HAND));
 
         Bind(wxEVT_PAINT, &ColorSwatchPanel::OnPaint, this);
         Bind(wxEVT_LEFT_UP, &ColorSwatchPanel::OnClick, this);
+        Bind(wxEVT_KEY_DOWN, &ColorSwatchPanel::OnKeyDown, this);
+        Bind(wxEVT_SET_FOCUS, &ColorSwatchPanel::OnFocus, this);
+        Bind(wxEVT_KILL_FOCUS, &ColorSwatchPanel::OnFocus, this);
     }
 
     void SetSelected(bool sel) { _selected = sel; Refresh(); }
@@ -72,13 +78,37 @@ private:
         uint8_t g = (_colorARGB >> 8) & 0xFF;
         uint8_t b = _colorARGB & 0xFF;
 
-        dc.SetBrush(wxBrush(wxColour(r, g, b)));
+        dc.SetBackground(wxBrush(GetParent()->GetBackgroundColour()));
+        dc.Clear();
+        const int radius = FromDIP(4);
         if (_selected) {
-            dc.SetPen(wxPen(wxColour(255, 255, 255), 2));
-        } else {
-            dc.SetPen(wxPen(wxColour(80, 80, 80), 1));
+            const int ring = FromDIP(2);
+            dc.SetBrush(*wxTRANSPARENT_BRUSH);
+            dc.SetPen(wxPen(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT), ring));
+            dc.DrawRoundedRectangle(ring / 2, ring / 2, sz.x - ring, sz.y - ring, radius);
         }
-        dc.DrawRoundedRectangle(1, 1, sz.x - 2, sz.y - 2, 4);
+        const int gap = FromDIP(4);
+        dc.SetBrush(wxBrush(wxColour(r, g, b)));
+        dc.SetPen(*wxTRANSPARENT_PEN);
+        dc.DrawRoundedRectangle(gap, gap, sz.x - 2 * gap, sz.y - 2 * gap, radius);
+        if (HasFocus()) {
+            wxRendererNative::Get().DrawFocusRect(this, dc, wxRect(sz).Deflate(gap));
+        }
+    }
+
+    void OnFocus(wxFocusEvent& event)
+    {
+        Refresh();
+        event.Skip();
+    }
+
+    void OnKeyDown(wxKeyEvent& event)
+    {
+        if (event.GetKeyCode() == WXK_SPACE) {
+            if (_onSelect) _onSelect(_index);
+        } else {
+            event.Skip();
+        }
     }
 
     void OnClick(wxMouseEvent& event)
@@ -96,31 +126,24 @@ class SongRegionEditDialog : public wxDialog
 {
 public:
     SongRegionEditDialog(wxWindow* parent, const wxString& name, uint32_t currentColorARGB)
-        : wxDialog(parent, wxID_ANY, "Edit Region", wxDefaultPosition, wxDefaultSize,
+        : wxDialog(parent, wxID_ANY, "Edit Region - " + name, wxDefaultPosition, wxDefaultSize,
                    wxDEFAULT_DIALOG_STYLE)
         , _selectedColorARGB(currentColorARGB)
     {
-        wxBoxSizer* mainSizer = new wxBoxSizer(wxVERTICAL);
+        auto* page = new wxPanel(this);
+        _nameCtrl = new wxTextCtrl(page, wxID_ANY, name, wxDefaultPosition, FromDIP(wxSize(260, -1)));
 
-        // Name input
-        wxStaticText* nameLabel = new wxStaticText(this, wxID_ANY, "Region Name:");
-        mainSizer->Add(nameLabel, 0, wxLEFT | wxRIGHT | wxTOP, 12);
-
-        _nameCtrl = new wxTextCtrl(this, wxID_ANY, name, wxDefaultPosition, wxSize(280, -1));
-        mainSizer->Add(_nameCtrl, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 12);
-
-        // Color swatches
-        wxStaticText* colorLabel = new wxStaticText(this, wxID_ANY, "Color:");
-        mainSizer->Add(colorLabel, 0, wxLEFT | wxRIGHT | wxTOP, 12);
-
+        auto* colors = new wxPanel(page);
         wxBoxSizer* swatchSizer = new wxBoxSizer(wxHORIZONTAL);
+        static const wxString COLOR_NAMES[] = { "Blue", "Green", "Orange", "Purple", "Teal", "Red", "Slate", "Amber" };
+        static_assert(WXSIZEOF(COLOR_NAMES) == SongStructureManager::PALETTE_SIZE);
 
         for (int i = 0; i < SongStructureManager::PALETTE_SIZE; i++) {
             uint32_t paletteColor = SongStructureManager::GetPaletteColor(i);
-            ColorSwatchPanel* swatch = new ColorSwatchPanel(this, paletteColor, i,
+            ColorSwatchPanel* swatch = new ColorSwatchPanel(colors, paletteColor, i, COLOR_NAMES[i],
                 [this](int idx) { SelectSwatch(idx); });
             _swatches.push_back(swatch);
-            swatchSizer->Add(swatch, 0, wxRIGHT, 4);
+            swatchSizer->Add(swatch, 0, wxRIGHT, FromDIP(2));
 
             // Pre-select if matching current color (compare RGB only, ignore alpha)
             if ((paletteColor & 0x00FFFFFF) == (currentColorARGB & 0x00FFFFFF)) {
@@ -129,13 +152,16 @@ public:
             }
         }
 
-        mainSizer->Add(swatchSizer, 0, wxLEFT | wxRIGHT | wxTOP, 12);
+        colors->SetSizer(swatchSizer);
 
-        // OK / Cancel buttons
-        wxSizer* btnSizer = CreateStdDialogButtonSizer(wxOK | wxCANCEL);
-        mainSizer->Add(btnSizer, 0, wxALIGN_RIGHT | wxALL, 12);
-
-        SetSizerAndFit(mainSizer);
+        PreferencesLayout layout(page);
+        layout.AddRow(_("Name"), _nameCtrl);
+        layout.AddRow(_("Color"), colors);
+        layout.Finish();
+        wxButton* ok = TimingDialogLayout::AddButtons(this, page);
+        // without a name the region would keep the old one
+        _nameCtrl->Bind(wxEVT_TEXT, [this, ok](wxCommandEvent&) { ok->Enable(!_nameCtrl->IsEmpty()); });
+        ok->Enable(!_nameCtrl->IsEmpty());
         CentreOnParent();
 
         _nameCtrl->SetFocus();
@@ -198,7 +224,8 @@ END_EVENT_TABLE()
 const int TimeLine::ZoomLevelValues[] = {1,2,4,10,20,40,100,200,400,600,1200,2400,4800,8000,12000,16000,20000,30000,40000};
 #define MAX_ZOOM_OUT_INDEX      18
 
-#define marker_size FromDIP(8)
+// in DIPs
+static const int MARKER_SIZE = 8;
 static const int MIN_DRAG_PIXELS = 5; // a shorter drag is a click
 
 void TimeLine::OnLostMouseCapture(wxMouseCaptureLostEvent& event)
@@ -302,7 +329,7 @@ void TimeLine::mouseRightDown(wxMouseEvent& event)
         int toleranceMS = 0;
         if (mEndTimeMS > mStartTimeMS && GetSize().x > 0) {
             float msPerPixel = (float)(mEndTimeMS - mStartTimeMS) / (float)GetSize().x;
-            toleranceMS = (int)(6.0f * msPerPixel);
+            toleranceMS = (int)(FromDIP(6) * msPerPixel);
         }
         int nearBoundary = ssm.FindNearestBoundary(_rightClickPosition, toleranceMS);
 
@@ -688,12 +715,15 @@ void TimeLine::mouseLeftUp( wxMouseEvent& event)
     ReleaseMouse();
     m_dragging = false;
 
-    if (mCurrentPlayMarkerEndMS >= 0 && std::abs(event.GetX() - mMouseDownX) >= MIN_DRAG_PIXELS &&
-        GetPositionFromSelection(event.GetX()) != mCurrentPlayMarkerStart) {
-        triggerPlay();
-    } else {
+    const bool dragged = mCurrentPlayMarkerEndMS >= 0 && std::abs(event.GetX() - mMouseDownX) >= FromDIP(MIN_DRAG_PIXELS) &&
+                         GetPositionFromSelection(event.GetX()) != mCurrentPlayMarkerStart;
+    if (!dragged) {
         mCurrentPlayMarkerEnd = -1;
         mCurrentPlayMarkerEndMS = -1;
+    }
+    if (dragged || xLightsFrame::GetFrame()->IsClickToPlay()) {
+        triggerPlay();
+    } else {
         wxCommandEvent seekEvent(EVT_TIME_SELECTED);
         seekEvent.SetEventObject(this);
         seekEvent.SetInt(GetAbsoluteTimeMSfromPosition(mMouseDownX));
@@ -799,11 +829,9 @@ void TimeLine::EnsureTimeVisible(int startMS, int endMS)
 
 void TimeLine::RaiseChangeTimeline()
 {
+    // the handler of the event below paints the ruler, waveform and grid together
     Refresh();
-    Update();
-    TimelineChangeArguments* tla = new TimelineChangeArguments(mZoomLevel, mStartPixelOffset, mCurrentPlayMarkerMS);
     wxCommandEvent eventTimeLineChanged(EVT_TIME_LINE_CHANGED);
-    eventTimeLineChanged.SetClientData((void*)tla);
     eventTimeLineChanged.SetInt(0);
     wxPostEvent(mParent, eventTimeLineChanged);
 }
@@ -841,8 +869,10 @@ bool TimeLine::SetPlayMarkerMS(int ms)
         mCurrentPlayMarker = i;
     }
     if (changed) {
-        wxRect rct(std::min(oldmCurrentPlayMarker - marker_size - 1, mCurrentPlayMarker - marker_size - 1), 0,
-                   std::max(oldmCurrentPlayMarker + marker_size + 1, mCurrentPlayMarker + marker_size + 1), GetSize().GetHeight());
+        const int marker_size = FromDIP(MARKER_SIZE);
+        const int left = std::min(oldmCurrentPlayMarker, mCurrentPlayMarker) - marker_size - 1;
+        const int right = std::max(oldmCurrentPlayMarker, mCurrentPlayMarker) + marker_size + 1;
+        wxRect rct(left, 0, right - left + 1, GetSize().GetHeight());
         RefreshRect(rct);
         Update();
     }
@@ -914,7 +944,6 @@ void TimeLine::SetMousePositionMS(int ms)
     } else {
         mMousePosition = GetPositionFromTimeMS(ms);
     }
-    Refresh(false);
 }
 
 void TimeLine::SavePosition()
@@ -944,7 +973,7 @@ void TimeLine::LatchSelectedPositions()
     if (mSelectedPlayMarkerEndMS != -1)
     {
         // if we have selected very few horizontal pixels then assume we were trying to click rather than select
-        if (std::abs(mSelectedPlayMarkerStart - mSelectedPlayMarkerEnd) < MIN_DRAG_PIXELS)
+        if (std::abs(mSelectedPlayMarkerStart - mSelectedPlayMarkerEnd) < FromDIP(MIN_DRAG_PIXELS))
         {
             mSelectedPlayMarkerEndMS = -1;
             mSelectedPlayMarkerEnd = -1;
@@ -956,6 +985,7 @@ void TimeLine::LatchSelectedPositions()
         std::swap(mSelectedPlayMarkerStart, mSelectedPlayMarkerEnd);
         std::swap(mSelectedPlayMarkerStartMS, mSelectedPlayMarkerEndMS);
     }
+    Refresh(false);
 }
 
 // signal the start of play so timeline can adjust marks
@@ -1064,6 +1094,7 @@ void TimeLine::ResetMarkers(int ms)
     mZoomMarkerMS = mStartTimeMS + (mEndTimeMS - mStartTimeMS)/2;
     mMousePositionMS = -1;
     mMousePosition = -1;
+    Refresh(false);
 }
 
 int TimeLine::GetStartPixelOffset()
@@ -1095,6 +1126,12 @@ int TimeLine::GetTimeFrequency() const
 
 void TimeLine::SetZoomLevel(int level)
 {
+    ApplyZoomLevel(level);
+    RaiseChangeTimeline();
+}
+
+void TimeLine::ApplyZoomLevel(int level)
+{
     mInFitZoom = false;
     mZoomLevel = level;
     if( (mZoomMarkerMS != -1) && ((mEndTimeMS - mStartTimeMS) > 0) )
@@ -1114,7 +1151,6 @@ void TimeLine::SetZoomLevel(int level)
     mEndTimeMS = GetMaxViewableTimeMS();
     mStartPixelOffset = GetPixelOffsetFromStartTime();
     RecalcMarkerPositions();
-    RaiseChangeTimeline();
 }
 
 void TimeLine::RecalcMarkerPositions()
@@ -1163,15 +1199,15 @@ void TimeLine::ZoomOut()
     if (mInFitZoom) {
         mInFitZoom = false;
         int maxZoom = GetMaxZoomLevel();
-        SetZoomLevel(maxZoom);
+        ApplyZoomLevel(maxZoom);
         if (GetTotalViewableTimeMS() > mTimeLength) {
             mStartTimeMS = 0;
             mStartPixelOffset = 0;
             mEndTimeMS = GetMaxViewableTimeMS();
             mEndPos = GetPositionFromTimeMS(mEndTimeMS);
             mSequenceEndMarker = GetPositionFromTimeMS(mSequenceEndMarkerMS);
-            RaiseChangeTimeline();
         }
+        RaiseChangeTimeline();
         return;
     }
     int maxZoom = GetMaxZoomLevel();
@@ -1180,15 +1216,15 @@ void TimeLine::ZoomOut()
         if (mZoomLevel >= maxZoom - 1) {
             SetFitZoom();
         } else {
-            SetZoomLevel(mZoomLevel + 1);
+            ApplyZoomLevel(mZoomLevel + 1);
             if (GetTotalViewableTimeMS() > mTimeLength) {
                 mStartTimeMS = 0;
                 mStartPixelOffset = 0;
                 mEndTimeMS = GetMaxViewableTimeMS();
                 mEndPos = GetPositionFromTimeMS(mEndTimeMS);
                 mSequenceEndMarker = GetPositionFromTimeMS(mSequenceEndMarkerMS);
-                RaiseChangeTimeline();
             }
+            RaiseChangeTimeline();
         }
     }
 }
@@ -1249,6 +1285,7 @@ void TimeLine::SetFitZoom()
     mFitTimePerMajorTickMS = niceFitTickMS(idealTickMS);
     mZoomLevel = GetMaxZoomLevel();  // keep Waveform using overview-level audio data
     mInFitZoom = true;
+    mFitZoomWidth = w;
     mStartTimeMS = 0;
     mStartPixelOffset = 0;
     mEndTimeMS = GetMaxViewableTimeMS();  // may be slightly > mTimeLength due to rounding up
@@ -1270,7 +1307,7 @@ void TimeLine::ZoomSelection()
         }
     }
 
-    SetZoomLevel(zoom);
+    ApplyZoomLevel(zoom);
 
     // set start time to the start of the selection but centre it
     int offset = (GetTotalViewableTimeMS(zoom) - sel) / 2;
@@ -1296,6 +1333,8 @@ int TimeLine::GetPositionFromTimeMS(int timeMS)
 
 void TimeLine::GetPositionsFromTimeRange(int startTimeMS, int endTimeMS, EFFECT_SCREEN_MODE &screenMode, int &x1, int &x2, int& x3, int& x4)
 {
+    screenMode = EFFECT_SCREEN_MODE::SCREEN_L_R_OFF;
+    x1 = x2 = x3 = x4 = 0;
     if (startTimeMS < mStartTimeMS && endTimeMS > mEndTimeMS)
     {
         screenMode = EFFECT_SCREEN_MODE::SCREEN_L_R_ACROSS;
@@ -1336,20 +1375,12 @@ void TimeLine::GetPositionsFromTimeRange(int startTimeMS, int endTimeMS, EFFECT_
         x3 = x1;
         x4 = x2;
     }
-    else if ((startTimeMS < mStartTimeMS && endTimeMS < mStartTimeMS) ||
-        (startTimeMS > mStartTimeMS && endTimeMS > mStartTimeMS))
-    {
-        screenMode = EFFECT_SCREEN_MODE::SCREEN_L_R_OFF;
-        x1 = 0;
-        x2 = 0;
-        x3 = x1;
-        x4 = x2;
-    }
 }
 
 void TimeLine::SetTimeLength(int ms)
 {
     mTimeLength = ms;
+    mFitZoomWidth = 0; // the fit depends on the length too, so the next resize works it out again
 }
 
 int TimeLine::GetTimeLength() const
@@ -1458,7 +1489,9 @@ void TimeLine::OnResize(wxSizeEvent& event)
     // which can happen through several different code paths that don't all
     // funnel through one place.
     spdlog::debug("TimeLine::OnResize: new size {}x{}, mInFitZoom={}", event.GetSize().GetWidth(), event.GetSize().GetHeight(), mInFitZoom);
-    if (mInFitZoom) {
+    // The fit depends on the width only, and working it out again redraws the
+    // waveform and the grid, so a panel dragged up or down leaves it alone.
+    if (mInFitZoom && GetSize().x != mFitZoomWidth) {
         SetFitZoom();
     }
     Refresh();
@@ -1469,13 +1502,14 @@ void TimeLine::render( wxDC& dc ) {
     PullTags();
     wxCoord w,h;
     wxPen pen(wxColor(128,128,128));
+    const int marker_size = FromDIP(MARKER_SIZE);
     const wxPen* pen_black = wxBLACK_PEN;
     const wxPen* pen_green = wxGREEN_PEN;
     const wxPen* pen_transparent = wxTRANSPARENT_PEN;
     dc.SetPen(pen);
     dc.GetSize(&w,&h);
     wxBrush brush(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNFACE),wxBRUSHSTYLE_SOLID);
-    wxBrush brush_range(wxColor(187, 173,193),wxBRUSHSTYLE_SOLID);
+    wxBrush brush_range(IsDarkMode() ? wxColor(95, 80, 105) : wxColor(187, 173,193),wxBRUSHSTYLE_SOLID);
     wxBrush brush_past_end(wxColor(153, 204, 255),wxBRUSHSTYLE_CROSSDIAG_HATCH);
     dc.SetBrush(brush);
     dc.DrawRectangle(0,0,w,h+1);
@@ -1488,9 +1522,8 @@ void TimeLine::render( wxDC& dc ) {
     DrawSongStructureBands(dc, w, h);
     DrawCollabBands(dc, w);
 
-    wxFont f = dc.GetFont();
-    f.SetPointSize(7.0);
-    dc.SetFont(f);
+    // 7 points on Windows, 10 on macOS
+    dc.SetFont(GetFont().Scaled(0.78f));
 
     // Draw the selection fill if its a range
     if( mSelectedPlayMarkerStart != -1 && mSelectedPlayMarkerEnd != -1 ) {
@@ -1501,8 +1534,16 @@ void TimeLine::render( wxDC& dc ) {
         dc.DrawRectangle(left_pos, 0, right_pos - left_pos + 1, h);
     }
 
-    dc.SetBrush(brush);
     dc.SetPen(pen);
+    // grey out where sequence ends — clamp to viewport width
+    int hashStart = std::max(0, mSequenceEndMarker);
+    if (hashStart < w) {
+        dc.SetBrush(brush_past_end);
+        dc.DrawRectangle(hashStart, 0, w - hashStart, h);
+    }
+
+    dc.SetBrush(brush);
+    dc.SetTextBackground(brush.GetColour());
     int minutes=0;
     int seconds=0;
     int subsecs=0;
@@ -1520,9 +1561,6 @@ void TimeLine::render( wxDC& dc ) {
         {
             float t = GetTimeMSfromPosition(x+mStartPixelOffset);
             wxRect r(x-FromDIP(25),h/2-FromDIP(10),FromDIP(50),FromDIP(12));
-            if (r.x < 0) {
-                r.x = 0;
-            }
             minutes = t/60000;
             seconds = (t-(minutes*60000))/1000;
             subsecs = t - (minutes*60000 + seconds*1000);
@@ -1546,9 +1584,26 @@ void TimeLine::render( wxDC& dc ) {
                         sTime = wxString::Format("%2d.%.2d", seconds, subsecs / 10);
                 }
             }
-            dc.DrawLabel(sTime, r, wxALIGN_CENTER);
+            const int textWidth = dc.GetTextExtent(sTime).x;
+            // centred on its tick it would be cut off at the left edge
+            const bool atEdge = x - textWidth / 2 < FromDIP(3);
+            // near and past the end, keep the hatching out of the text
+            const bool hatched = (atEdge ? textWidth + FromDIP(3) : x + textWidth / 2) >= hashStart;
+            dc.SetBackgroundMode(hatched ? wxBRUSHSTYLE_SOLID : wxBRUSHSTYLE_TRANSPARENT);
+            // the ticks do not follow the scaling, so where the labels do not fit every second one is left out
+            if ((x+mStartPixelOffset)/PIXELS_PER_MAJOR_HASH%2 == 0 ||
+                textWidth + FromDIP(8) <= PIXELS_PER_MAJOR_HASH) {
+                if (atEdge) {
+                    r.x = FromDIP(3);
+                    dc.DrawLabel(sTime.Trim(false), r, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL);
+                } else {
+                    dc.DrawLabel(sTime, r, wxALIGN_CENTER);
+                }
+            }
         }
     }
+
+    dc.SetBackgroundMode(wxBRUSHSTYLE_TRANSPARENT);
 
     // draw timeline selection range or point
     if( mCurrentPlayMarkerStart >= 0 ) {
@@ -1586,15 +1641,8 @@ void TimeLine::render( wxDC& dc ) {
 
     // Draw the selection line if not a range
     if (mSelectedPlayMarkerStart != -1 && mSelectedPlayMarkerEnd == -1) {
-        dc.SetPen(*pen_black);
+        dc.SetPen(IsDarkMode() ? *wxWHITE_PEN : *pen_black);
         dc.DrawLine(mSelectedPlayMarkerStart, 0, mSelectedPlayMarkerStart, h-1);
-    }
-
-    // grey out where sequence ends — clamp to viewport width
-    int hashStart = std::max(0, mSequenceEndMarker);
-    if (hashStart < w) {
-        dc.SetBrush(brush_past_end);
-        dc.DrawRectangle(hashStart, 0, w - hashStart, h);
     }
 
     // Draw song structure regions
@@ -1626,15 +1674,15 @@ void TimeLine::DrawTag(wxDC& dc, int tag, int position, int y_bottom)
     }
 
     wxPoint points[5];
-    points[0] = wxPoint(position+5, y_bottom -1);
-    points[1] = wxPoint(position-5, y_bottom - 1);
-    points[2] = wxPoint(position-5, y_bottom - 12);
-    points[3] = wxPoint(position,   y_bottom - 15);
-    points[4] = wxPoint(position+5, y_bottom - 12);
+    points[0] = wxPoint(position + FromDIP(5), y_bottom - 1);
+    points[1] = wxPoint(position - FromDIP(5), y_bottom - 1);
+    points[2] = wxPoint(position - FromDIP(5), y_bottom - FromDIP(12));
+    points[3] = wxPoint(position,              y_bottom - FromDIP(15));
+    points[4] = wxPoint(position + FromDIP(5), y_bottom - FromDIP(12));
 
     dc.DrawPolygon(5, points, 0,0, wxWINDING_RULE);
     dc.SetBrush(*wxBLACK_BRUSH);
-    dc.DrawLabel(wxString::Format("%i", tag), wxRect(position - 4, y_bottom - 13, 10, 13), wxALIGN_CENTRE_HORIZONTAL | wxALIGN_CENTRE_VERTICAL);
+    dc.DrawLabel(wxString::Format("%i", tag), wxRect(position - FromDIP(4), y_bottom - FromDIP(13), FromDIP(10), FromDIP(13)), wxALIGN_CENTRE_HORIZONTAL | wxALIGN_CENTRE_VERTICAL);
 }
 
 void TimeLine::DrawTriangleMarkerFacingLeft(wxDC& dc, int& play_start_mark, const int& tri_size, int& height)
@@ -1714,25 +1762,19 @@ void TimeLine::GetViewableTimeRange(int &StartTime, int &EndTime)
     EndTime = mEndTimeMS;
 }
 
-TimelineChangeArguments::TimelineChangeArguments(int zoomLevel, int startPixelOffset,int currentTime)
-{
-    ZoomLevel = zoomLevel;
-    StartPixelOffset = startPixelOffset;
-    CurrentTimeMS = currentTime;
-}
-
 int TimeLine::RoundToMultipleOfPeriod(int number, double frequency)
 {
     return ::RoundToMultipleOfPeriod(number, frequency);
 }
 
-TimelineChangeArguments::~TimelineChangeArguments()
-{
-}
-
 void TimeLine::RecalcEndTime()
 {
-    mEndTimeMS = GetMaxViewableTimeMS();
+    const int endTimeMS = GetMaxViewableTimeMS();
+    if (endTimeMS != mEndTimeMS) {
+        mEndTimeMS = endTimeMS;
+        mEndPos = GetPositionFromTimeMS(mEndTimeMS); // the tags are placed from both
+        Refresh(false);
+    }
 }
 
 wxColour TimeLine::GetSongStructureBandColor(const SongStructureRegion& region) const
@@ -1813,10 +1855,6 @@ void TimeLine::DrawSongStructureRegions(wxDC& dc, int w, int h)
     const SongStructureManager& ssm = _sequenceElements->GetSongStructureManager();
     if (!ssm.HasRegions()) return;
 
-    wxFont f = dc.GetFont();
-    f.SetPointSize(7.0);
-    dc.SetFont(f);
-
     for (size_t i = 0; i < ssm.GetRegionCount(); i++) {
         const SongStructureRegion& region = ssm.GetRegion(i);
 
@@ -1866,10 +1904,10 @@ void TimeLine::DrawSongStructureBoundaries(wxDC& dc, int w, int h)
             // Draw small handle diamond at center
             int cy = h / 2;
             wxPoint diamond[4];
-            diamond[0] = wxPoint(xPos, cy - 4);
-            diamond[1] = wxPoint(xPos + 3, cy);
-            diamond[2] = wxPoint(xPos, cy + 4);
-            diamond[3] = wxPoint(xPos - 3, cy);
+            diamond[0] = wxPoint(xPos, cy - FromDIP(4));
+            diamond[1] = wxPoint(xPos + FromDIP(3), cy);
+            diamond[2] = wxPoint(xPos, cy + FromDIP(4));
+            diamond[3] = wxPoint(xPos - FromDIP(3), cy);
             dc.SetBrush(wxBrush(boundaryColor));
             dc.DrawPolygon(4, diamond);
         }
@@ -1884,12 +1922,12 @@ int TimeLine::HitTestBoundary(int x)
 
     int clickTimeMS = GetAbsoluteTimeMSfromPosition(x);
 
-    // 6 pixel hit-test tolerance
+    // 6 DIP hit-test tolerance
     float msPerPixel = 1.0f;
     if (mEndTimeMS > mStartTimeMS && GetSize().x > 0) {
         msPerPixel = (float)(mEndTimeMS - mStartTimeMS) / (float)GetSize().x;
     }
-    int toleranceMS = (int)(6.0f * msPerPixel);
+    int toleranceMS = (int)(FromDIP(6) * msPerPixel);
 
     return ssm.FindNearestBoundary(clickTimeMS, toleranceMS);
 }
@@ -1913,7 +1951,7 @@ void TimeLine::OnSongStructurePopup(wxCommandEvent& event)
         if (mEndTimeMS > mStartTimeMS && GetSize().x > 0) {
             msPerPixel = (float)(mEndTimeMS - mStartTimeMS) / (float)GetSize().x;
         }
-        int toleranceMS = (int)(6.0f * msPerPixel);
+        int toleranceMS = (int)(FromDIP(6) * msPerPixel);
         int boundary = ssm.FindNearestBoundary(_rightClickPosition, toleranceMS);
         if (boundary >= 0) {
             EditSongStructure([&](SongStructureManager& m) { m.DeleteBoundary(boundary); });
@@ -1939,11 +1977,11 @@ void TimeLine::OnSongStructurePopup(wxCommandEvent& event)
                     }
                     m.SetRegionColor(regionIdx, newColor);
                 });
-            }
 
-            RaiseSequenceChange();
-            Refresh(false);
-            if (ms && ms->PanelEffectGrid) ms->PanelEffectGrid->Refresh(false);
+                RaiseSequenceChange();
+                Refresh(false);
+                if (ms && ms->PanelEffectGrid) ms->PanelEffectGrid->Refresh(false);
+            }
         }
     } else if (id == ID_SONG_CLEAR_STRUCTURE) {
         if (wxMessageBox(_("Are you sure you want to clear all song structure regions?"),

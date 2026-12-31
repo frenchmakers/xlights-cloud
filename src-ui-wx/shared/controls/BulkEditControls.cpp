@@ -14,6 +14,10 @@
 #include <wx/choicdlg.h>
 #include <wx/menu.h>
 #include <wx/radiobut.h>
+#ifdef __WXMSW__
+#include <wx/display.h>
+#include <wx/msw/wrapwin.h>
+#endif
 
 #include "shared/controls/BulkEditControls.h"
 #include "effectpanels/EffectPanelUtils.h"
@@ -33,6 +37,7 @@
 #include "render/SequenceElements.h"
 #include "render/SequenceMediaCommands.h"
 
+#include <cmath>
 #include <filesystem>
 
 #include <log.h>
@@ -337,6 +342,28 @@ BulkEditChoice::BulkEditChoice(wxWindow *parent, wxWindowID id, const wxPoint &p
     Connect(wxEVT_RIGHT_DOWN, (wxObjectEventFunction)&BulkEditChoice::OnRightDown, nullptr, this);
 }
 
+#ifdef __WXMSW__
+bool BulkEditChoice::MSWCommand(WXUINT param, WXWORD id)
+{
+    // Windows opens the list at the width of the control, which can be narrower than the entries.
+    // It also lets a wider list go past the edge of the screen, so that list moves to the left.
+    if (param == CBN_DROPDOWN) {
+        ::SendMessage((HWND)GetHWND(), CB_SETDROPPEDWIDTH, GetBestSize().x, 0);
+        CallAfter([this] {
+            COMBOBOXINFO info{};
+            info.cbSize = sizeof(info);
+            RECT list;
+            if (!::GetComboBoxInfo((HWND)GetHWND(), &info) || !::GetWindowRect(info.hwndList, &list)) return;
+            const int hidden = list.right - 1 - wxDisplay(this).GetGeometry().GetRight();
+            if (hidden > 0) {
+                ::SetWindowPos(info.hwndList, nullptr, list.left - hidden, list.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        });
+    }
+    return wxChoice::MSWCommand(param, id);
+}
+#endif
+
 BulkEditFaceChoice::BulkEditFaceChoice(wxWindow *parent, wxWindowID id, const wxPoint &pos, const wxSize &size, int n, const wxString choices[], long style, const wxValidator &validator, const wxString &name) : BulkEditChoice(parent, id, pos, size, n, choices, style, validator, name)
 {
     Connect(wxEVT_RIGHT_DOWN, (wxObjectEventFunction)&BulkEditFaceChoice::OnRightDown, nullptr, this);
@@ -399,6 +426,18 @@ void BulkEditSlider::OnRightDown(wxMouseEvent& event)
     mnu.Connect(wxEVT_MENU, (wxObjectEventFunction)&BulkEditSlider::OnSliderPopup, nullptr, this);
     PopupMenu(&mnu);
 }
+
+#ifdef __WXMSW__
+bool BulkEditSlider::MSWOnNotify(int idCtrl, WXLPARAM lParam, WXLPARAM* result)
+{
+    // In dark mode wxSlider paints the handle blue even when it is disabled.
+    // Going past it leaves the drawing to Windows, which makes it grey.
+    if (!IsEnabled()) {
+        return wxSliderBase::MSWOnNotify(idCtrl, lParam, result);
+    }
+    return wxSlider::MSWOnNotify(idCtrl, lParam, result);
+}
+#endif
 
 void BulkEditFontPicker::OnRightDown(wxMouseEvent& event)
 {
@@ -723,7 +762,11 @@ void BulkEditColourPickerCtrl::OnColourPickerPopup(wxCommandEvent& event)
     if (event.GetId() == ID_COLOURPICKER_BULKEDIT)
     {
         // Get the label
-        std::string label = "Colour";
+        std::string label = "Color";
+        wxStaticText* l = GetSettingLabelControl(GetParent(), GetName().ToStdString(), "COLOURPICKERCTRL");
+        if (l != nullptr) {
+            label = l->GetLabel();
+        }
 
         BulkEditColourPickerDialog dlg(this, label, GetValue());
         OptimiseDialogPosition(&dlg);
@@ -1297,7 +1340,7 @@ void BulkEditTextCtrl::TextUpdate(bool force)
             {
                 double dval = 0.0;
                 bool ok = GetValue().ToCDouble(&dval);
-                auto t = static_cast<int>(dval * 10);
+                auto t = static_cast<int>(std::lround(dval * 10.0));
                 if (!ok)
                 {
                     if (force)
@@ -1324,7 +1367,7 @@ void BulkEditTextCtrl::TextUpdate(bool force)
             {
                 double dval = 0.0;
                 bool ok = GetValue().ToCDouble(&dval);
-                auto t = static_cast<int>(dval * 100.0);
+                auto t = static_cast<int>(std::lround(dval * 100.0));
                 if (!ok)
                 {
                     if (force)
@@ -1351,7 +1394,7 @@ void BulkEditTextCtrl::TextUpdate(bool force)
             {
                 double dval = 0.0;
                 bool ok = GetValue().ToCDouble(&dval);
-                auto t = static_cast<int>(dval * 360.0);
+                auto t = static_cast<int>(std::lround(dval * 360.0));
                 if (!ok)
                 {
                     if (force)

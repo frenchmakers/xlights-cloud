@@ -275,8 +275,15 @@ SeqAutomationResult CmdGetRenderStatus(ISeqAutomationHost& host, const nlohmann:
     body["pendingRows"] = dirty;
     if (!body["idle"].get<bool>()) {
         body["msg"] = "Rendering; poll again in a second or so.";
-    } else if (AddRenderCompleteness(host, body)) {
+        return Ok(body);
+    }
+    const bool layoutChanged = host.Show().GetSeqData().LayoutIsNewer();
+    if (layoutChanged) body["layoutChanged"] = true;
+    if (AddRenderCompleteness(host, body)) {
         body["msg"] = "The render finished incomplete: some models may be dark or out of date (skippedRows, when known). Run renderAll again.";
+    } else if (layoutChanged) {
+        body["msg"] = "Nothing is rendering, but the layout was edited after the last full render: models whose size, wiring or group changed can be out "
+                      "of date. Run renderAll before you trust a picture of them.";
     } else {
         body["msg"] = "Everything is rendered.";
     }
@@ -310,7 +317,7 @@ SeqAutomationResult CmdExportFrame(ISeqAutomationHost& host, const nlohmann::jso
     nlohmann::json body = nlohmann::json::object();
     body["time"] = frame * FrameMS(host);
     body["frame"] = frame;
-    body["rendered"] = RenderIdle(host);
+    body["rendered"] = FramesAreCurrent(host);
     body["models"] = ModelBoxes(r.models, false, true);
     AddRendererInfo(body, raster);
     if (auto bad = DeliverImage(host, args, r.image, body)) return *bad;
@@ -353,7 +360,8 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
     const int fps = (int)IntOr(args, "fps", isGif ? 10 : 20, err);
     if (!err.empty()) return BadArgs(err);
     if (!start || !end) return BadArgs("'start' and 'end' (ms) are required.");
-    if (*start < 0 || *end <= *start || *end > host.SequenceDurationMS()) return BadArgs("'start' / 'end' must be a range inside the sequence.");
+    if (*end <= *start) return BadArgs("'end' must be later than 'start'.");
+    if (*start < 0 || *end > host.SequenceDurationMS()) return BadArgs("'start' / 'end' must be a range inside the sequence.");
     if (format != "sheet" && format != "mp4" && format != "gif") return BadArgs("'format' must be \"sheet\", \"mp4\" or \"gif\".");
     const SequenceData& data = host.Show().GetSeqData();
     if (!data.IsValidData()) return Error(503, "The sequence has no rendered data yet.");
@@ -362,7 +370,7 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
     if (auto bad = ReadRasterArgs(host, args, o, format == "sheet" || isGif ? 320 : 640)) return *bad;
     const int frameMS = std::max(1, FrameMS(host));
     nlohmann::json body = nlohmann::json::object();
-    body["rendered"] = RenderIdle(host);
+    body["rendered"] = FramesAreCurrent(host);
 
     if (format == "sheet") {
         if (frames < 1 || frames > 64) return BadArgs("'frames' must be 1 to 64.");
@@ -546,7 +554,7 @@ SeqAutomationResult CmdGetModelPixels(ISeqAutomationHost& host, const nlohmann::
     body["lit"] = lit;
     body["pixels"] = pixels;
     body["truncated"] = (int)colours.size() > maxNodes;
-    body["rendered"] = RenderIdle(host);
+    body["rendered"] = FramesAreCurrent(host);
     return Ok(body);
 }
 
@@ -768,6 +776,10 @@ bool RenderIdle(ISeqAutomationHost& host, std::vector<std::string>* dirty) {
     return jobsDone && rows.empty() && !remoteWaiting;
 }
 
+bool FramesAreCurrent(ISeqAutomationHost& host) {
+    return RenderIdle(host) && !host.Show().GetSeqData().LayoutIsNewer();
+}
+
 bool AddRenderCompleteness(ISeqAutomationHost& host, nlohmann::json& body) {
     nlohmann::json skipped = nlohmann::json::array();
     for (const auto& name : host.Show().RowsLeftOutOfRender()) {
@@ -783,7 +795,8 @@ void RegisterRenderCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "getRenderStatus",
                     "Whether rendering is done (idle) or edits are still rendering (pendingRows). Once idle, incomplete: true means the "
                     "last render was stopped or had to leave models out (skippedRows), so they are dark or out of date: run renderAll "
-                    "again before you trust a picture or save. Poll after editing and before exportFrame / getModelPixels.",
+                    "again before you trust a picture or save. layoutChanged: true means the layout was edited after the last full render, "
+                    "which doesn't render again by itself: run renderAll when the edit changed how models light up. Poll after editing and before exportFrame / getModelPixels.",
                     nlohmann::json::parse(R"({"type":"object","properties":{}})"), &CmdGetRenderStatus, false, false, true });
     out.push_back({ "exportFrame",
                     "A picture (PNG) of the show at one moment as the house preview draws it (front view unless a camera is "
@@ -802,7 +815,10 @@ void RegisterRenderCommands(std::vector<SeqAutomationCommand>& out) {
                     &CmdExportLayoutImage, false, false, false });
     out.push_back({ "exportClip",
                     "Several moments of a time range. format \"sheet\" (default): frames tiled into one PNG you can look at, "
-                    "with each tile's time and position, to judge motion. format \"mp4\": a video (MCP: an embedded "
+                    "with each tile's time and position, to judge motion. Even steps can meet every beat at the same point, "
+                    "so shift or shorten the range before calling a prop dark. For smoothness take a short range and "
+                    "set frames to the number of sequence frames in it. When lights "
+                    "look faint, set pointSize to 3 or more. format \"mp4\": a video (MCP: an embedded "
                     "resource), for people. format \"gif\": an animated GIF that loops (MCP: an image), for people and chat; keep it small. Same view options as exportFrame.",
                     nlohmann::json::parse(std::string(R"({"type":"object","properties":{
                         "start":{"type":"integer","description":"Milliseconds."},

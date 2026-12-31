@@ -10,6 +10,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -27,8 +28,11 @@ class wxTreeListCtrl;
 // column has been seen, its visibility is fully user-controlled like any
 // other column; this only affects first appearance, tracked in a companion
 // "<configKey>Seen" config entry.
+//
+// onChanged is called after the user shows or hides a column.
 void InstallTreeListColumnVisibility(wxTreeListCtrl* tree, const std::string& configKey,
-                                      const std::vector<std::string>& defaultHiddenTitles = {});
+                                      const std::vector<std::string>& defaultHiddenTitles = {},
+                                      std::function<void()> onChanged = {});
 
 // Column titles shown translated keep their English text as the key saved in
 // the config (column order, hidden columns). Register the English titles,

@@ -144,6 +144,7 @@ class FPP;
 class ConvertDialog;
 class ConvertLogDialog;
 class HousePreviewPanel;
+struct HousePreviewExportOptions;
 class SelectPanel;
 class SearchPanel;
 class SequenceVideoPanel;
@@ -242,7 +243,6 @@ wxDECLARE_EVENT(EVT_IMPORT_NOTES, wxCommandEvent);
 wxDECLARE_EVENT(EVT_AI_LYRICS, wxCommandEvent);
 wxDECLARE_EVENT(EVT_CONVERT_DATA_TO_EFFECTS, wxCommandEvent);
 wxDECLARE_EVENT(EVT_PROMOTE_EFFECTS, wxCommandEvent);
-wxDECLARE_EVENT(EVT_APPLYLAST, wxCommandEvent);
 wxDECLARE_EVENT(EVT_RGBEFFECTS_CHANGED, wxCommandEvent);
 wxDECLARE_EVENT(EVT_TURNONOUTPUTTOLIGHTS, wxCommandEvent);
 wxDECLARE_EVENT(EVT_PLAYJUKEBOXITEM, wxCommandEvent);
@@ -253,7 +253,7 @@ wxDECLARE_EVENT(EVT_TIPOFDAY_READY, wxCommandEvent);
 wxDECLARE_EVENT(EVT_SET_EFFECT_DURATION, wxCommandEvent);
 
 static const wxString xlights_base_name       = "xLights";
-static const wxString strSupportedFileTypes = "LOR Music Sequences (*.lms)|*.lms|LOR Animation Sequences (*.las)|*.las|HLS hlsIdata Sequences(*.hlsIdata)|*.hlsIdata|Vixen Sequences (*.vix)|*.vix|Glediator Record File (*.gled)|*.gled)|Lynx Conductor Sequences (*.seq)|*.seq|xLights/FPP Sequences(*.fseq)|*.fseq|xLights Imports(*.iseq)|*.iseq";
+static const wxString strSupportedFileTypes = "LOR Music Sequences (*.lms)|*.lms|LOR Animation Sequences (*.las)|*.las|HLS hlsIdata Sequences(*.hlsIdata)|*.hlsIdata|Vixen Sequences (*.vix)|*.vix|Glediator Record File (*.gled)|*.gled|Lynx Conductor Sequences (*.seq)|*.seq|xLights/FPP Sequences(*.fseq)|*.fseq|xLights Imports(*.iseq)|*.iseq";
 static const wxString strSequenceSaveAsFileTypes = "xLights Sequences(*.xsq)|*.xsq|Old xLights Sequences(*.xml)|*.xml";
 
 #define PRESET_MODEL_NAME "PRESET_Matrix_XYZZY"
@@ -286,13 +286,18 @@ public:
         wxWindowID id = wxID_ANY,
         const wxPoint& pos = wxDefaultPosition,
         const wxSize& size = wxDefaultSize,
-        long style = wxAUI_TB_DEFAULT_STYLE) : wxAuiToolBar(parent, id, pos, size, style)
-    {
-    }
+        long style = wxAUI_TB_DEFAULT_STYLE);
     virtual ~xlAuiToolBar() {}
 
     wxSize &GetAbsoluteMinSize() {return m_absoluteMinSize;}
     wxSize GetMinSize() const override {return m_absoluteMinSize;}
+
+    // Takes all tools from index first on out of the toolbar, or puts them back as they were.
+    // FindTool() does not find them in between. The pane needs its new best size after this.
+    void ShowToolsFrom(size_t first, bool show);
+
+private:
+    std::vector<std::unique_ptr<wxAuiToolBarItem>> _hiddenTools;
 };
 
 class FPSEvent
@@ -452,8 +457,6 @@ public:
                            const SettingsMap &settings, const SettingsMap &palette,
                            int startTimeMs, int endTimeMs, bool setDefaults);
     void SetEffectControls(const SettingsMap &settings);
-    void ApplyLast(wxCommandEvent& event);
-    void SetEffectControlsApplyLast(const SettingsMap &settings);
     bool ApplySetting(wxString name, const wxString &value, int count = 0);
     void LoadPerspectivesMenu();
     void SerializePerspectives(BaseSerializingVisitor &visitor);
@@ -464,12 +467,16 @@ public:
         std::string settings;
         std::string version;
         int gridSpacing = 0;
+        // As 2026.24 and older saved it, in pixels of the screen it was saved on; gridSpacing is
+        // worked out from it when loading. Written back as it is while it still gives the size in use.
+        int gridSpacingPixels = 0;
         int iconSize = 0;
         // Permanent layout record id (utils/LayoutObjectId.h). A new
         // perspective gets one here; a loaded one takes the file's.
         std::string objectId = LayoutObjectId::Generate();
     };
 
+    void ReadPerspectiveViewSettings(pugi::xml_node node, Perspective& p) const;
     void CapturePerspectiveViewSettings(Perspective& p) const;
     void ApplyPerspectiveViewSettings(const Perspective& p);
     void ViewSizePreferencesChanged();
@@ -482,6 +489,10 @@ public:
     PerspectiveId perspectives[10];
     void OnMenuItemLoadPerspectiveSelected(wxCommandEvent& event);
 	bool SaveEffectsFile(bool backup = false);
+    // Writes the perspectives into the layout file and leaves the rest of the
+    // file, and any other unsaved layout changes, as they are.
+    // replaceable: someone else's version that the user agreed to replace.
+    bool SavePerspectives(const std::string& replaceable = {});
     void SavePresetsFile(bool backup = false);
     // Saves the shared show files (layout, controllers, presets). When someone
     // else changed one on disk since it was loaded or last saved here, asks
@@ -535,7 +546,7 @@ public:
     void MarkModelsAsNeedingRender();
     void CheckUnsavedChanges();
     void SetStatusText(const wxString &msg, int filename = 0) override;
-    void SetStatusTextColor(const wxString &msg, const wxColor& colour);
+    void SetStatusTextWarning(const wxString& msg);
 	std::string GetChannelToControllerMapping(int32_t channel);
     void GetControllerDetailsForChannel(int32_t channel, std::string& controllername, std::string& type, std::string& protocol, std::string& description, int32_t& channeloffset, std::string &ip, std::string& u, std::string& inactive, std::string& baud, int& start_universe, int& start_universe_channel);
 
@@ -580,7 +591,10 @@ public:
     void ConversionInit();
     void ConversionError(const wxString& msg);
     void SetMediaFilename(const wxString& filename);
-    void RenderIseqData(bool bottom_layers, ConvertLogDialog* plog);
+    // For the bottom layers, returns whether the render that follows has to clear the
+    // frames first (RenderGridToSeqData's clear); false when that is already done, or in
+    // canvas mode, which keeps the frames.
+    bool RenderIseqData(bool bottom_layers, ConvertLogDialog* plog);
     bool IsSequenceDataValid() const
     { return _seqData.IsValidData(); }
     std::string GetPresetIconFilename(const std::string& preset) const;
@@ -603,7 +617,9 @@ public:
     // pane's zoom and pan, and leaves them as they are.
     bool ExportVideoPreview(wxString const& path, int desiredWidth = -1, int desiredHeight = -1,
                             int startFrame = 0, int frameCount = -1, std::string* error = nullptr,
-                            bool wholeLayout = false);
+                            bool wholeLayout = false, const HousePreviewExportOptions* options = nullptr);
+    bool GrabHousePreviewFrame(int frame, double lightScale, int backgroundBrightness, std::vector<uint8_t>& rgb, int& width, int& height,
+                               std::string& problem);
 
 	void SetAudioControls();
     // Records the donor sequence into the current sequence's metadata when the
@@ -1079,6 +1095,7 @@ public:
     static const wxWindowID ID_MNU_SILENT;
     static const wxWindowID ID_IMPORT_EFFECTS;
     static const wxWindowID ID_IMPORT_FROM_ORIGINAL;
+    static const wxWindowID ID_MNU_FIND_COMMAND;
     static const wxWindowID ID_MNU_TOD;
     static const wxWindowID ID_MNU_MANUAL;
     static const wxWindowID ID_MNU_ZOOM;
@@ -1195,6 +1212,7 @@ public:
     wxMenuItem* MenuItem_File_Open_Sequence;
     wxMenuItem* MenuItem_File_Save;
     wxMenuItem* MenuItem_File_SaveAs_Sequence;
+    wxMenuItem* MenuItem_FindCommand;
     wxMenuItem* MenuItem_Generate2DPath;
     wxMenuItem* MenuItem_GenerateLyrics;
     wxMenuItem* MenuItem_GenerateMovingHeadSong;
@@ -1295,6 +1313,14 @@ public:
     xlUnsavedFlag UnsavedNetworkChanges{ "Network Setup" };
     unsigned int mSavedChangeCount = 0;
     unsigned int mLastAutosaveCount = 0;
+    // The change count once the opening sequence was matched to the layout.
+    unsigned int _matchedChangeCount = 0;
+    // The change count after the last change nobody made: rows added while
+    // opening, or a write that came only from selecting an effect. Only for the
+    // dot on the tab: saving goes by mSavedChangeCount.
+    unsigned int _selectionChangeCount = 0;
+    bool _layoutMarkedUnsaved = false;
+    bool _sequenceMarkedUnsaved = false;
     wxDateTime starttime;
     ModelPreview* modelPreview = nullptr;
     EffectPanelManager effectPanelManager{&effectManager};
@@ -1326,9 +1352,69 @@ public:
     bool _lowDefinitionRender = false;
     bool _saveLowDefinitionRender = false; // saves the value of the low definition render during batch render when it may be temporarily overridden
     bool _batchRenderStarted = false;
-    std::vector<std::string> _batchRenderOpenFailures; // "file: reason" for each sequence the running batch could not open
-    std::vector<std::pair<std::string, std::vector<std::string>>> _batchRenderIncomplete; // sequence saved with models missing, and the rows left out
+    std::vector<std::string> _batchRenderFailures; // "file: reason" for each sequence the running batch could not open or render
+    struct IncompleteBatchFile {
+        std::string sequence;
+        std::vector<std::string> skippedRows;
+        std::string problem;
+    };
+    std::vector<IncompleteBatchFile> _batchRenderIncomplete; // saved with models, frames or a data layer missing
     bool _lastFullRenderIncomplete = false;
+    // The frames were made anew, a whole render of them was stopped, or their fseq could not
+    // be loaded, and since then none was rendered to the end or loaded.
+    bool _framesIncomplete = false;
+    void OnSequenceDataReinitialized() override { _framesIncomplete = true; }
+    wxRecursionGuardFlag _inUpdateRenderStatus = 0;
+    std::string _fseqLoadProblem; // why the fseq could not be loaded; empty once a render has replaced its frames
+    // The fseq that holds this sequence's saved render: under the old name after a Save As.
+    wxString _savedRenderFile;
+    bool _savedRenderHasOldName = false;
+    bool _savedRenderIncomplete = false; // it was written from incomplete frames, so it is not worth keeping
+    bool _savedRenderLacksLayer = false; // it was written without a data layer: another one without it may replace it
+    // A whole render finished and is only in the frames: starting from the saved one again,
+    // as canvas mode does, loses it.
+    bool _wholeRenderUnsaved = false;
+    unsigned int _wholeRenders = 0; // started so far
+    bool _wholeRenderPending = false; // the last of them has yet to finish and run its callback
+    // Why a data layer below or above the effects is missing from the frames; empty once a render has loaded them all.
+    std::string _bottomLayerProblem;
+    std::string _topLayerProblem;
+    std::string DataLayerProblem() const { return _bottomLayerProblem.empty() ? _topLayerProblem : _bottomLayerProblem; }
+    void NoteSavedRender();
+    // Incomplete frames must not replace the saved render, in canvas mode the only copy of what is drawn on.
+    // Nor frames without one of their data layers, unless the saved render lacks one too.
+    bool KeepSavedRender() const;
+    // For a save that leaves the fseq as it was: gives a sequence saved under a new name a copy
+    // of its saved render. Returns what to add to the message when that can't be done.
+    std::string CarryOverSavedRender();
+    // Sets _fseqProblem when nothing was written or the frames it wrote are incomplete. Shows a
+    // message only when the write itself failed.
+    bool WriteSavedRender();
+    // Waits for the edits that are being rendered: their frames are blank until they are done.
+    // Not to be called while _wholeRenderPending: that can take minutes, and its frames count as
+    // incomplete until its callback has run, which this doesn't do.
+    bool WaitForRenderedEdits(int maxTimeMS);
+    // What render threads need done on the main thread. Runs from the event loop, or from
+    // RunMainThreadCalls() where the main thread waits for renders without one.
+    std::mutex _mainThreadCallsLock;
+    std::vector<std::function<void()>> _mainThreadCalls;
+    void RunMainThreadCalls();
+    // For a canvas mode sequence with incomplete frames: loads what its effects draw on from
+    // its saved render again. Returns why that failed and what to do, or nothing.
+    std::string ReloadCanvas();
+    void ShowProblem(const std::string& problem);
+    // Why the last SaveSequence left the fseq as it was, or what the one it wrote lacks; otherwise empty.
+    std::string _fseqProblem;
+    bool _fseqProblemShown = false; // in a dialog, not only in the status bar
+#ifdef __APPLE__
+    // A render gives memory back when macOS runs short of it.
+    void StartMemoryPressureMonitor();
+    void StopMemoryPressureMonitor();
+    void OnMemoryPressure(unsigned long level);
+    void* _memoryPressureSource = nullptr; // a dispatch_source_t
+#endif
+    int _savesRendering = 0; // Render on Save renders that have yet to finish and write the fseq
+    bool IsCanvasMode() const; // a whole render draws on the frames instead of clearing them
     SequenceFile* _openingSequence = nullptr;          // the sequence the latest OpenSequence created, for CloseHalfOpenedSequence
     wxStopWatch _batchRenderStopWatch;
     BatchRenderProgressDialog* _batchRenderDialog = nullptr;
@@ -1350,6 +1436,7 @@ public:
     int _controllerPingInterval = 0;
     int _fseqVersion;
     int _timelineZooming;
+    int _playheadMode = 0;
     bool _wasMaximised = false;
     bool _suspendRender = false;
     wxArrayString _randomEffectsToUse;
@@ -1368,7 +1455,8 @@ public:
     HttpServer* _automationServer = nullptr;
     std::atomic<int> _automationRequestsInFlight{ 0 };      // requests being served; the listener isn't replaced meanwhile
     bool _automationRestartPending = false;   // a listener change arrived during one
-    int _xFadePort = 0;
+    int _xFadePort = 0; // what the user chose, 0 is off, 1 is A, 2 is B
+    int _xFadePortInUse = 0; // another one, or 0, when that could not be opened
     int _automationApproval = 0; // AutomationApproval
     bool _automationAllowNetwork = false; // listen on every interface, not just this computer
 
@@ -1378,6 +1466,8 @@ public:
     void SetPasteAsLayers(bool b) { _pasteAsLayers = b; }
 	[[nodiscard]] bool IsIgnoreVendorModelRecommendations() const { return _ignoreVendorModelRecommendations; }
     void StartAutomationListener();
+    bool OpenAutomationListener(int xfp);
+    void ShowAutomationPortProblem();
     void BeginAutomationRequest();
     void EndAutomationRequest();
     [[nodiscard]] bool ProcessHttpRequest(HttpConnection& connection, HttpRequest& request);
@@ -1399,6 +1489,9 @@ public:
 
     void CollectUserEmail();
     void UpdateLayoutSave();
+    bool HasUnsavedLayoutChanges() const { return UnsavedRgbEffectsChanges || UnsavedNetworkChanges || UnsavedPresetChanges; }
+    bool HasSequenceEdits() const;
+    void UpdateUnsavedMarks();
     void BuildToolbarsMenu();
     void ToggleToolbarPane(const wxString& paneName);
     void UpdateToolbarsMenu();
@@ -1465,8 +1558,10 @@ public:
     bool SmallWaveform() const { return _smallWaveform; }
     void SetSmallWaveform(bool b);
 
+    // The step chosen in the preferences, in DIPs; the rows follow the screen scaling.
     int GridSpacing() const { return mGridSpacing; }
     void SetGridSpacing(int i);
+    int GridSpacingFromPixels(int pixels) const;
 
     bool TimingPlayOnDClick() const { return mTimingPlayOnDClick;}
     void SetTimingPlayOnDClick(bool b);
@@ -1483,6 +1578,7 @@ public:
 
     int XFadePort() const { return _xFadePort; }
     void SetXFadePort(int i);
+    int XFadePortInUse() const { return _automationRestartPending ? _xFadePort : _xFadePortInUse; }
     int AutomationApprovalMode() const { return _automationApproval; }
     void SetAutomationApprovalMode(int mode);
     bool AutomationAllowNetwork() const { return _automationAllowNetwork; }
@@ -1526,6 +1622,12 @@ public:
 
     int GetTimelineZooming() const { return _timelineZooming; }
     void SetTimelineZooming(int choice) { _timelineZooming = choice; }
+
+    // 0 = clicking the ruler plays from there and Space just stops,
+    // 1 = clicking parks the playhead and Space returns to the playback start
+    int GetPlayheadMode() const { return _playheadMode; }
+    void SetPlayheadMode(int choice) { _playheadMode = choice == 1 ? 1 : 0; }
+    bool IsClickToPlay() const { return _playheadMode == 0; }
 
     bool ExcludeVideosFromPackagedSequences() const { return _excludeVideosFromPackagedSequences;}
     void SetExcludeVideosFromPackagedSequences(bool b) {_excludeVideosFromPackagedSequences = b;}
@@ -1577,7 +1679,7 @@ public:
 
     bool RenderOnSave() const { return mRenderOnSave; }
     void SetRenderOnSave(bool b);
-    void UpdateSaveToolTips();
+    void UpdateSaveCommands();
 
     bool SaveFseqOnSave() const { return mSaveFseqOnSave; }
     void SetSaveFseqOnSave(bool b);
@@ -1760,6 +1862,7 @@ public:
     xlUnsavedFlag UnsavedPresetChanges{ "Effect Presets" };
     wxTimer _presenceTimer;
     wxStaticText* _presenceHint = nullptr;
+    bool _statusTextIsWarning = false;
     // Presence file I/O runs on a worker thread (the show folder can be a
     // stalled network share). The worker posts its result back only while
     // `alive`, which closing the frame clears under `lock`.
@@ -1854,8 +1957,8 @@ public:
     void WriteLcbFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame, SeqDataType *dataBuf, int ver, int cpn);  //      LOR *.lcb
     void WriteLSPFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame, SeqDataType *dataBuf, int cpn);  //      LSP UserPatterns.xml
     void ReadXlightsFile(const wxString& FileName, wxString *mediaFilename = nullptr);
-    void ReadFalconFile(const wxString& FileName, ConvertDialog* convertdlg);
-    void WriteFalconPiFile(const wxString& filename, bool allowSparse = true); //  Falcon Pi Player *.fseq
+    bool ReadFalconFile(const wxString& FileName, ConvertDialog* convertdlg); // false, after saying why, when not all of it was read
+    bool WriteFalconPiFile(const wxString& filename, bool allowSparse = true); //  Falcon Pi Player *.fseq
     void WriteGIFForPreset(const std::string& preset);
     void WriteGIFForPreset(const std::string& preset, EffectPresetManager& manager, const std::string& presetDir);
 
@@ -1886,10 +1989,30 @@ private:
         SeqDataType *dataBuf, int startAddr, int modelSize, Model* model); //.bin file
     bool WriteGIFModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
         SeqDataType* dataBuf, int startAddr, int modelSize, Model* model, unsigned int frameTime) const;
-    // While set (an automation export), ConversionError stores its first message here instead of showing it.
+    // While set, ConversionError stores its first message here instead of showing it.
     std::string* _conversionErrorSink = nullptr;
     bool _conversionFailed = false;
 
+public:
+    // The converters report through ConversionError. While one of these exists, the messages go to
+    // `sink` (null shows them), and whether one failed is asked of that conversion alone.
+    struct ConversionScope {
+        xLightsFrame* frame;
+        std::string* prevSink;
+        bool prevFailed;
+        ConversionScope(xLightsFrame* f, std::string* sink) : frame(f), prevSink(f->_conversionErrorSink), prevFailed(f->_conversionFailed) {
+            frame->_conversionErrorSink = sink;
+            frame->_conversionFailed = false;
+        }
+        ~ConversionScope() {
+            frame->_conversionErrorSink = prevSink;
+            frame->_conversionFailed = prevFailed;
+        }
+        ConversionScope(const ConversionScope&) = delete;
+        ConversionScope& operator=(const ConversionScope&) = delete;
+    };
+
+private:
     // sequence
     void LoadEffectsFile();
     void CreateDefaultEffectsXml(pugi::xml_document& doc);
@@ -1909,7 +2032,7 @@ public:
     void MovePlaybackClock(int fromMS, int toMS);
     void StepSequenceFrame(int direction);
     Model *GetModel(const std::string& name) const override;
-    void RenderGridToSeqData(std::function<void(bool)>&& callback);
+    void RenderGridToSeqData(bool clear, std::function<void(bool)>&& callback);
     bool AbortRender(int maxTimeMs = 60000) override;
     bool AbortRender(int maxTimeMs, int* numThreadsAborted);
     std::string GetSelectedLayoutPanelPreview() const;
@@ -1918,12 +2041,24 @@ public:
     void RenderEffectForModel(const std::string &model, int startms, int endms, bool clear = false) override;
     void RequestRenderForModel(const std::string &model, int startms, int endms) override;
     void RenderTimeSlice(int startms, int endms);
+    // Call right before a whole render. Why it can't start: the disk is too full, the last render
+    // is still stopping, or the saved render a canvas mode sequence draws on can't be loaded. Also
+    // once when that would lose a complete render that was never saved; the next call goes on.
+    // Otherwise empty, and a canvas mode sequence with incomplete frames has its render stopped
+    // and those frames loaded again or cleared.
+    std::string RenderProblem();
+    // Why the frames in memory can't be exported as they are; otherwise empty.
+    std::string FramesProblem() const;
+    // The same, or else why a data layer is missing from them.
+    std::string FramesOrLayerProblem() const;
+    static std::string StorageProblemText(const SequenceData::Storage& storage);
 
     void RenderRange(RenderCommandEvent &cmd);
     void RenderDone();
     bool IsDrawRamps();
 
     void EnableSequenceControls(bool enable);
+    void EnableControlsAfterRender();
     void EnableEffectsToolbar();
 
     // Song Structure Region export
@@ -1958,7 +2093,9 @@ public:
 
     void SetSequenceEnd(int ms);
     void SetFrequency(int frequency);
-    void RenderAll();
+    // False when it didn't start; with `why` the reason goes there instead of in a dialog.
+    // True as well when one is already running.
+    bool RenderAll(std::string* why = nullptr);
 
     void SetXmlSetting(const std::string& settingName, const std::string& value);
     std::string GetXmlSetting(const std::string& settingName, const std::string& defaultValue) const;
@@ -2008,7 +2145,18 @@ public:
     // Points mCurrentPerpective at the entry named _currentPerspectiveName (or
     // null) after _perspectives is rebuilt or an entry is removed.
     void RepointCurrentPerspective();
+    // UnsavedRgbEffectsChanges.Generation() while perspectives are the only unsaved layout change.
+    uint64_t _perspectivesOnlyGeneration = 0;
+    void MarkPerspectivesUnsaved(const std::string& reason = "perspective changed");
+    // Perspectives that were saved here into a layout file changed by someone else.
+    std::set<std::string> _ownSavedPerspectives;
+    void SaveCurrentPerspective();
     wxString _defaultSequencerPerspective;
+    // Set once an arrangement was applied to the Sequencer tab for this show.
+    bool _sequencerArranged = false;
+    // Saved perspectives contain the pane titles of the version that wrote them.
+    std::map<wxString, wxString> _sequencerPaneTitles;
+    void RestoreSequencerPaneTitles();
     bool RebuildControllerConfig(OutputManager* outputManager, ModelManager* modelManager);
 
     SequenceViewManager* GetViewsManager() { return &_sequenceViewManager; }
@@ -2037,6 +2185,9 @@ public:
     // Returns the conversion outcome (empty when the user didn't convert).
     seqmedia::VideoConversionResult ShowMediaCompatibilityIssues(const std::vector<MediaCompatibilityIssue>& issues, bool offerSuppress);
     bool SaveSequence(); // false when the xsq was not written
+    // Takes saveLock, or says that a save is still running. Never waits for that one: it can be
+    // further up on this same thread, in a dialog or a wxYield.
+    std::unique_lock<std::mutex> LockForSave();
     void SetSequenceTiming(int timingMS);
     bool CloseSequence();
     // Set by an automation command with force=true: the next CloseSequence drops
@@ -2083,6 +2234,7 @@ public:
     void ShowSequenceSettings();
     bool HandleAllKeyBinding(wxKeyEvent& event);
     void OnCommandPalette(wxCommandEvent& event);
+    void UpdateFindCommandLabel();
 
 private:
     std::map<std::string, std::string> _xmlSettings;
@@ -2111,10 +2263,12 @@ private:
     // written back only in ~xLightsFrame() (matches how mIconSize etc. persist).
     std::vector<std::pair<std::string, bool>> _effectsToolbarLayout;
     void RebuildEffectsToolbar();
+    void FitToolbarPanes();
+    int GetStatusBarMinHeight() const;
     // Last value passed to EnableSequenceControls, so a toolbar rebuilt outside
     // that call can still apply the right enable state to its new buttons.
     bool _sequenceControlsEnabled = false;
-    int mGridSpacing;
+    int mGridSpacing = 16;
     bool mGridIconBackgrounds;
     bool mShowAlternateTimingFormat = false;
     bool mShowGroupEffectIndicator = true;
@@ -2152,6 +2306,11 @@ private:
     std::string selectedEffectName;
     std::string selectedEffectString;
     std::string selectedEffectPalette;
+    // Settings and palette, if the panels changed them after the selection.
+    std::optional<std::pair<std::string, std::string>> _settledPanelText;
+    void NoteTextOfSettledPanels(Effect* effect);
+    bool _selectedEffectTextIncomplete = false; // taken while the panels were disabled
+    bool _panelsNeedSaving = false; // changed from code while they were disabled
     // Groups settings-panel edits of the selected effect into undo steps.
     EffectEditCoalescer _panelEditCoalescer;
     Effect *selectedEffect = nullptr;
@@ -2188,7 +2347,7 @@ public:
     void LoadModels(pugi::xml_node modelsNode,
                     pugi::xml_node modelGroupsNode,
                     pugi::xml_node viewObjectsNode);
-    void UpdateModelsList();
+    void UpdateModelsList(bool updateLayoutLists = true);
     void RowHeadingsChanged( wxCommandEvent& event);
     void DoForceSequencerRefresh();
     void AddPreviewOption(LayoutGroup* grp);
@@ -2202,6 +2361,7 @@ public:
     int GetACIntensity();
     void GetACRampValues(int& a, int& b);
     void UpdateACToolbar(bool forceState = true); // if force state is false then it will force disable the AC toolbar
+    void ShowACTools(bool show);
     void SetACSettings(ACTOOL tool);
     void SetACSettings(ACSTYLE style);
     void SetACSettings(ACMODE mode);
@@ -2242,6 +2402,9 @@ public:
     // Also does now what a reload otherwise only posts, so the settings timer
     // finds nothing to save.
     void ReloadAndSettleSelectedEffectPanels();
+    // Call after changing the panels from code. If they are disabled, they are
+    // saved into the effect once enabled, instead of the effect being loaded again.
+    void SavePanelsOnceEnabled(const Effect* effect);
     // A bulk edit sets its control from code, which sends no change event, and
     // edits the effects directly: bring the panels back in step with both.
     void RefreshPanelsAfterBulkEdit();
@@ -2321,6 +2484,8 @@ private:
     void TimeSelected( wxCommandEvent& event);
     void MousePositionUpdated( wxCommandEvent& event);
     void SelectedEffectChanged( SelectedEffectChangedEvent& event);
+    bool AreEffectPanelsEnabled() const;
+    void NoteSelectedEffectText();
     void SelectedRowChanged( wxCommandEvent& event);
     void EffectChanged( wxCommandEvent& event);
     void EffectUpdated( wxCommandEvent& event);
@@ -2383,6 +2548,8 @@ private:
     void LoadSequencer(SequenceFile& xml_file, pugi::xml_document& doc);
     void DoLoadPerspective(Perspective* p);
     wxString SaveSequencerPerspective();
+    wxString DefaultSequencerPerspective() const;
+    void LoadDefaultSequencerPerspective();
     wxString BuildPerspectiveSettings();
     static void SplitPerspectiveSettings(const wxString& combined, wxString& sequencer, wxString& layout);
     void RestoreLayoutPerspective();

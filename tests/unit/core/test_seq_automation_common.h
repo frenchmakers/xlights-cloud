@@ -147,6 +147,10 @@ struct TestHost : ISeqAutomationHost {
         out.networks = "<xrgb/>";
         return true;
     }
+    bool recordsAlone = true; // as the desktop; the iPad only has the whole layout
+    bool SerializeModelRecord(const std::string& name, pugi::xml_document& out) override {
+        return layoutEditable && recordsAlone && SerializeModelInMemory(ctx.AllModels, name, out);
+    }
     bool ApplyLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why) override {
         if (!applyRefusal.empty()) {
             why = applyRefusal;
@@ -181,12 +185,14 @@ struct TestHost : ISeqAutomationHost {
     bool LastFullRenderIncomplete() const override { return lastRenderIncomplete; }
     bool IsCheckOptionDisabled(const std::string& option) const override { return checksOff.count(option) > 0; }
     std::vector<bool> lights;
+    std::string saveLeftOut;
     bool SaveSequence(const std::string& path, std::string& why) override {
         if (!saveRefusal.empty()) {
             why = saveRefusal;
             return false;
         }
         sequenceSaves.push_back(path);
+        why = saveLeftOut;
         return true;
     }
     bool RenderAll(bool highDefinition, bool& finished, std::string&) override {

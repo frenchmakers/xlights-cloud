@@ -13,6 +13,8 @@
 #include <wx/settings.h>
 #include <wx/wx.h>
 #include <wx/button.h>
+#include <wx/hyperlink.h>
+#include <wx/listctrl.h>
 #include <wx/image.h>
 #include <wx/dir.h>
 #include <wx/file.h>
@@ -26,6 +28,7 @@
 #include <wx/sstream.h>
 #include <wx/stdpaths.h>
 #include <wx/wfstream.h>
+#include "utils/AuiPerspectiveScale.h"
 #include "utils/ExternalHooks.h"
 #include "xLightsVersion.h"
 #include "settings/XLightsConfigAdapter.h"
@@ -35,6 +38,7 @@
 #include "utils/ip_utils.h"
 
 #include "utils/FileUtils.h"
+#include "utils/WindowPlacement.h"
 
 #include <log.h>
 
@@ -456,18 +460,30 @@ void LoadWindowPosition(const std::string& tag, wxSize& size, wxPoint& position)
     }
 }
 
-void EnsureWindowHeaderIsOnScreen(wxWindow* win) {
-    int headerHeight = wxSystemSettings::GetMetric(wxSystemMetric::wxSYS_CAPTION_Y, win);
-    wxSize size = win->GetSize();
-    wxPoint pos = win->GetPosition();
-
-    if (wxDisplay::GetFromPoint(wxPoint(pos.x, pos.y)) < 0 &&
-        wxDisplay::GetFromPoint(wxPoint(pos.x, pos.y + headerHeight)) < 0 &&
-        wxDisplay::GetFromPoint(wxPoint(pos.x + size.x, pos.y)) < 0 &&
-        wxDisplay::GetFromPoint(wxPoint(pos.x + size.x, pos.y + headerHeight)) < 0) {
-        // window header is not on screen
-        win->Move(0, 0);
+void EnsureWindowIsOnScreen(wxTopLevelWindow* window) {
+    std::vector<WindowPlacement::Rect> screens;
+    for (unsigned int i = 0; i < wxDisplay::GetCount(); ++i) {
+        const wxRect area = wxDisplay(i).GetClientArea();
+        screens.push_back({ area.x, area.y, area.width, area.height });
     }
+    const wxRect rect = window->GetRect();
+    const WindowPlacement::Rect now{ rect.x, rect.y, rect.width, rect.height };
+    // Without a border to drag, the content of the window has a fixed size.
+    const wxSize smallest = window->HasFlag(wxRESIZE_BORDER) ? window->GetMinSize() : rect.GetSize();
+    // Windows has an invisible border around a window, which is off the screen when it is snapped or maximized.
+    const auto placed = WindowPlacement::MoveOntoScreen(now, screens, window->FromDIP(8), smallest.x, smallest.y);
+    if (placed != now) {
+        window->SetSize(placed.x, placed.y, placed.width, placed.height, wxSIZE_ALLOW_MINUS_ONE);
+    }
+}
+
+// Not GetDPIScaleFactor(): that is 2 on a Retina Mac, where sizes are not scaled.
+wxString WithDisplayScale(const wxString& perspective, const wxWindow* window) {
+    return ToWXString(AuiPerspective::WithScale(ToStdString(perspective), window->FromDIP(100)));
+}
+
+wxString ToDisplayScale(const wxString& perspective, const wxWindow* window, bool toolbars) {
+    return ToWXString(AuiPerspective::ToScale(ToStdString(perspective), window->FromDIP(100), toolbars));
 }
 
 void OptimiseDialogPosition(wxDialog* dlg) {
@@ -494,7 +510,7 @@ void OptimiseDialogPosition(wxDialog* dlg) {
     }
 
     dlg->SetPosition(pos);
-    EnsureWindowHeaderIsOnScreen(dlg);
+    EnsureWindowIsOnScreen(dlg);
 }
 
 nlohmann::json xLightsRequest(int xFadePort, const wxString& message, const std::string& ipAddress) {
@@ -552,6 +568,15 @@ bool IsValidLocalIP(const wxIPV4address& ip) {
     return ip_utils::IsValidLocalIP(ip.IPAddress().ToStdString());
 }
 
+wxColor NoticeRed() {
+    return IsDarkMode() ? wxColour(0xFF, 0x6B, 0x6B) : wxColour(0xC0, 0x00, 0x00);
+}
+wxColor NoticeOrange() {
+    return IsDarkMode() ? wxColour(0xE0, 0x8A, 0x20) : wxColour(0xA8, 0x55, 0x00);
+}
+wxColor NoticeBlue() {
+    return IsDarkMode() ? wxColour(0x6A, 0xA9, 0xFF) : wxColour(0x1A, 0x5F, 0xB4);
+}
 wxColor CyanOrBlue() {
     if (IsDarkMode()) {
         // In Dark Mode blue is hard to read, use cyan for some things
@@ -588,6 +613,56 @@ wxColor RedOrLightRed() {
         return *wxRED;
     }
 }
+wxColor OrangeOrDarkOrange() {
+    if (IsDarkMode()) {
+        return xlColorToWxColour(xlORANGE);
+    } else {
+        // Bright orange is hard to read on white
+        static const wxColor darkOrange(160, 80, 0);
+        return darkOrange;
+    }
+}
+
+void SetLinkColours(wxHyperlinkCtrl* link) {
+    link->SetNormalColour(CyanOrBlue());
+    link->SetVisitedColour(CyanOrBlue());
+}
+
+void ShowLink(wxHyperlinkCtrl* link, const wxString& url) {
+    if (!url.empty()) {
+        link->SetURL(url);
+        link->SetToolTip(url);
+        // The Windows control goes back to its own dark blue when the address or the label changes.
+        SetLinkColours(link);
+    }
+    link->Show(!url.empty());
+}
+
+void FillListColumn(wxListCtrl* list, int column) {
+    // Not wxLIST_AUTOSIZE or the client size: on Windows both change with the scroll bars, which
+    // sends another size event, and that can go on forever.
+    int width = list->GetSize().x - wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, list) - list->FromDIP(6);
+    for (int i = 0; i < list->GetColumnCount(); ++i) {
+        if (i != column) {
+            width -= list->GetColumnWidth(i);
+        }
+    }
+    for (int row = 0; row < list->GetItemCount(); ++row) {
+        width = std::max(width, list->GetTextExtent(list->GetItemText(row, column)).x + list->FromDIP(16));
+    }
+    list->SetColumnWidth(column, width);
+}
+
+wxString ShowInFileManagerLabel() {
+#if defined(__WXMSW__)
+    return _("Show in Explorer");
+#elif defined(__WXOSX__)
+    return _("Show in Finder");
+#else
+    return _("Show in File Manager");
+#endif
+}
+
 void CleanupIpAddress(wxString& IpAddr) {
     static wxRegEx leadingzero1("(^0+)(?:[1-9]|0\\.)", wxRE_ADVANCED);
     if (leadingzero1.Matches(IpAddr)) {
@@ -620,11 +695,15 @@ void SetSuppressDarkMode(bool suppress) {
 #endif
 
 bool IsDarkMode() {
-    return wxSystemSettings::GetAppearance().IsDark()
+    // Not the suppress dark mode preference: it only takes effect at the next start, and a dark
+    // Windows contrast theme keeps the background dark in spite of it.
+    return wxSystemSettings::GetAppearance().IsDark();
+}
+
+void SetBitmapScale(wxBitmap& bitmap, const wxWindow* window) {
 #ifdef __WXMSW__
-           && !IsSuppressDarkMode()
+    bitmap.SetScaleFactor(window->GetDPIScaleFactor());
 #endif
-        ;
 }
 
 // ExternalHooks wx-dependent fallback implementations (non-macOS)

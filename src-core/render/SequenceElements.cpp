@@ -386,6 +386,18 @@ bool SequenceElements::TimingIsPartOfView(TimingElement* timing, int view) const
     return false;
 }
 
+std::vector<std::string> SequenceElements::GetTimingsInView(int view) const
+{
+    std::vector<std::string> names;
+    for (Element* elem : mAllViews[MASTER_VIEW]) {
+        auto* te = dynamic_cast<TimingElement*>(elem);
+        if (te != nullptr && (view == MASTER_VIEW || TimingIsPartOfView(te, view))) {
+            names.push_back(te->GetName());
+        }
+    }
+    return names;
+}
+
 std::string SequenceElements::GetViewName(int which_view) const
 {
     if (_viewsManager != nullptr && _viewsManager->GetView(which_view) != nullptr)
@@ -398,6 +410,19 @@ void SequenceElements::SetViewsManager(SequenceViewManager* viewsManager)
 {
     _viewsManager = viewsManager;
     _viewsManager->SetSelectedView(mCurrentView);
+}
+
+void SequenceElements::ViewsReloaded(const std::string& selectedView)
+{
+    if (_viewsManager == nullptr) return;
+
+    // a view added later gets the next index in both lists
+    mAllViews.resize(std::max(1, (int)_viewsManager->GetViewCount()));
+    SetCurrentView(_viewsManager->GetViewIndex(selectedView));
+    if (mCurrentView != MASTER_VIEW) {
+        PopulateView(GetViewModels(selectedView), mCurrentView);
+    }
+    SetTimingVisibility(GetViewName(mCurrentView));
 }
 
 
@@ -467,6 +492,27 @@ Element* SequenceElements::GetElement(const std::string &name) const
     }
 
     return nullptr;
+}
+
+std::vector<Element*> SequenceElements::GetElementsByFullName(const std::string& name) const
+{
+    std::vector<Element*> found;
+    if (mAllViews.empty()) return found;
+
+    for (auto* el : mAllViews[MASTER_VIEW]) {
+        if (el->GetFullName() == name) {
+            found.push_back(el);
+        }
+        if (auto* mel = dynamic_cast<ModelElement*>(el)) {
+            for (int x = 0; x < mel->GetSubModelAndStrandCount(); ++x) {
+                auto* sme = mel->GetSubModel(x);
+                if (sme != nullptr && sme->GetFullName() == name) {
+                    found.push_back(sme);
+                }
+            }
+        }
+    }
+    return found;
 }
 
 Element* SequenceElements::ScanForUid(SeqObjectId uid) const
@@ -803,9 +849,10 @@ void SequenceElements::DeleteTimingFromView(const std::string &name, int view)
 void SequenceElements::DeleteTimingsFromView(int view)
 {
     std::string viewName = GetViewName(view);
-    for (size_t i = 0; i < mAllViews[view].size(); i++)
+    // The other views hold only their models
+    for (size_t i = 0; i < mAllViews[MASTER_VIEW].size(); i++)
     {
-        Element *el = mAllViews[view][i];
+        Element *el = mAllViews[MASTER_VIEW][i];
         if (el->GetType() == ElementType::ELEMENT_TYPE_TIMING)
         {
             TimingElement* te = dynamic_cast<TimingElement*>(el);
@@ -882,14 +929,11 @@ Row_Information_Struct* SequenceElements::GetRowInformation(size_t index)
 
 Row_Information_Struct* SequenceElements::GetRowInformationFromRow(int row_number)
 {
-    for (size_t i = 0; i < mRowInformation.size(); i++)
-    {
-        if (row_number == mRowInformation[i].Index)
-        {
-            return &mRowInformation[i];
-        }
+    // Index is always the position in mRowInformation
+    if (row_number < 0) {
+        return nullptr;
     }
-    return nullptr;
+    return GetRowInformation(static_cast<size_t>(row_number));
 }
 
 std::string SequenceElements::UniqueElementName(const std::string& basename) const
@@ -1038,9 +1082,14 @@ int SequenceElements::LoadEffects(EffectLayer* effectLayer,
             }
         } else if (effectNodeName == STR_NODE && strcmp(effectLayerNode.name(), STR_STRAND.c_str()) == 0) {
             StrandElement* se = (StrandElement*)effectLayer->GetParentElement();
-            EffectLayer* neffectLayer = se->GetNodeLayer(effect.attribute("index").as_int(0), true);
+            const int nodeIndex = effect.attribute("index").as_int(0);
+            EffectLayer* neffectLayer = se->GetNodeLayer(nodeIndex, true);
             std::string nodeName = effect.attribute("name").as_string("");
             if (!nodeName.empty()) {
+                Model* model = mCorrectNodeNames && renderContext != nullptr ? renderContext->GetModel(se->GetModelName()) : nullptr;
+                if (model != nullptr && nodeIndex >= 0 && nodeName == model->GetNodeName(nodeIndex)) {
+                    nodeName = model->GetStrandNodeName(se->GetStrand(), nodeIndex);
+                }
                 ((NodeLayer*)neffectLayer)->SetNodeName(nodeName);
             }
             LoadEffects(neffectLayer, type, effect, effectStrings, colorPalettes);
@@ -1067,6 +1116,8 @@ bool SequenceElements::LoadSequencerFile(SequenceFile& xml_file, pugi::xml_docum
     Clear();
     TraceLog::AddTraceMessage("   Cleared");
     supportsModelBlending = xml_file.supportsModelBlending();
+    // Up to 2026.24 a node was saved with the name of node `index` of the whole model
+    mCorrectNodeNames = !IsVersionOlder(xml_file.GetVersion(), "2026.24");
 
     for (auto e : root.children()) {
         std::string ename = e.name();
@@ -1162,22 +1213,14 @@ bool SequenceElements::LoadSequencerFile(SequenceFile& xml_file, pugi::xml_docum
                         interval = elementNode.attribute("fixed").as_int(0);
                     }
                     if (interval > 0) {
-                        if (interval != RoundToMultipleOfPeriod(interval, mFrequency)) {
-                            int newinterval = RoundToMultipleOfPeriod(interval, mFrequency);
-                            if (newinterval == 0)
-                                newinterval = 1000 / mFrequency;
+                        if (int newinterval = TimingElement::FixedInterval(interval, mFrequency); newinterval != interval) {
                             spdlog::warn("Timing interval of {}ms not a multiple of frame time so changed to {}ms.", interval, newinterval);
                             interval = newinterval;
                         }
                         dynamic_cast<TimingElement*>(element)->SetFixedTiming(interval);
                         EffectLayer* effectLayer = element->AddEffectLayer();
-                        int time = 0;
-                        int end_time = RoundToMultipleOfPeriod(xml_file.GetSequenceDurationMS(), mFrequency);
-                        while (time < end_time) {
-                            int startTime = time;
-                            int endTime = time + interval;
+                        for (const auto& [startTime, endTime] : TimingElement::FixedMarks(interval, xml_file.GetSequenceDurationMS(), mFrequency)) {
                             effectLayer->AddEffect(0, "", "", "", startTime, endTime, EFFECT_NOT_SELECTED, false, true);
-                            time += interval;
                         }
                         effectLayer->NumberEffects();
                     } else {
@@ -1569,8 +1612,19 @@ void addModelElement(ModelElement* elem, std::vector<Row_Information_Struct>& mR
             for (size_t x = 0; x < elements.size(); x++) {
                 if (elements[x]->GetModelName() == modelName) {
                     ModelElement* melem = dynamic_cast<ModelElement*>(elements[x]);
+                    if (melem == nullptr) {
+                        continue; // a timing track with the name of a model that is not in the sequence
+                    }
                     if (subModel != "") {
                         SubModelElement* selem = melem->GetSubModel(subModel);
+                        if (selem == nullptr) {
+                            // The submodel may be new in the layout, and the rows of its model come later
+                            Model* mcls = elem->GetSequenceElements()->GetRenderContext()->GetModel(modelName);
+                            if (mcls != nullptr) {
+                                melem->Init(*mcls);
+                                selem = melem->GetSubModel(subModel);
+                            }
+                        }
                         addSubModelElement(selem, mRowInformation, rowIndex, elements, nestDepth);
                     }
                     else {
@@ -1770,6 +1824,60 @@ int SequenceElements::SetFirstVisibleModelRow(int row)
     return mFirstVisibleModelRow - old;
 }
 
+int SequenceElements::GetVisibleRow(int row) const
+{
+    if (row < mTimingRowCount) return row;
+    const int modelRow = row - mTimingRowCount;
+    return modelRow < mFirstVisibleModelRow ? -2 - modelRow : row - mFirstVisibleModelRow;
+}
+
+int SequenceElements::ScrollVisibleRow(int visibleRow, int by) const
+{
+    if (visibleRow < -1) return GetVisibleRow(mTimingRowCount - 2 - visibleRow);
+    if (visibleRow < mTimingRowCount) return visibleRow;
+    return GetVisibleRow(visibleRow + mFirstVisibleModelRow - by);
+}
+
+int SequenceElements::GetRowFromVisibleRow(int visibleRow) const
+{
+    if (visibleRow < -1) return mTimingRowCount - 2 - visibleRow;
+    return visibleRow < mTimingRowCount ? visibleRow : visibleRow + mFirstVisibleModelRow;
+}
+
+std::vector<SequenceElements::RowId> SequenceElements::GetRowIds(int firstRow, int lastRow) const
+{
+    std::vector<RowId> ids;
+    if (firstRow < 0 || lastRow >= static_cast<int>(mRowInformation.size())) return ids;
+    for (int row = firstRow; row <= lastRow; ++row) {
+        const EffectLayer* layer = GetEffectLayer(&mRowInformation[row]);
+        RowId id{ layer == nullptr ? 0 : layer->GetUid(), {} };
+        int depth = mRowInformation[row].nestDepth;
+        for (int parent = row - 1; parent >= 0 && depth > 0; --parent) {
+            if (mRowInformation[parent].nestDepth >= depth) continue;
+            depth = mRowInformation[parent].nestDepth;
+            id.parents.push_back(mRowInformation[parent].element->GetUid());
+        }
+        ids.push_back(std::move(id));
+    }
+    return ids;
+}
+
+int SequenceElements::FindRows(const std::vector<RowId>& ids) const
+{
+    int found = -1;
+    for (size_t row = 0; !ids.empty() && row + ids.size() <= mRowInformation.size(); ++row) {
+        const bool same = std::equal(ids.begin(), ids.end(), mRowInformation.begin() + row, [this](const RowId& id, const Row_Information_Struct& ri) {
+            const EffectLayer* layer = GetEffectLayer(&ri);
+            return layer != nullptr && layer->GetUid() == id.layer;
+        });
+        if (!same) continue;
+        // A model has another row in each expanded group it is in
+        if (GetRowIds(row, row).front().parents == ids.front().parents) return static_cast<int>(row);
+        if (found < 0) found = static_cast<int>(row);
+    }
+    return found;
+}
+
 int SequenceElements::GetNumberOfTimingRows() const
 {
     return mTimingRowCount;
@@ -1964,13 +2072,11 @@ void SequenceElements::SelectAllEffectsInRow(int row)
 
 void SequenceElements::UnSelectAllEffects()
 {
-    for (size_t i = 0; i < mRowInformation.size(); i++)
-    {
-        EffectLayer* effectLayer = GetEffectLayer(&mRowInformation[i]);
-        if (effectLayer != nullptr)
-        {
-            effectLayer->UnSelectAllEffects();
-        }
+    // Not just the displayed rows: an effect left selected on a collapsed or
+    // filtered row would be picked up by the next edit once its row is shown.
+    if (mAllViews.empty()) return;
+    for (auto* element : mAllViews[MASTER_VIEW]) {
+        element->ForEachEffectLayer([](Element*, EffectLayer* layer) { layer->UnSelectAllEffects(); });
     }
 }
 

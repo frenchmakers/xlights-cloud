@@ -75,7 +75,8 @@ std::vector<std::pair<uint32_t, uint32_t>> ComputeModelSparseRanges(Model* model
 // FPP-command headers and (when options.sparse, v2 only) the master-view sparse
 // ranges are derived from them; pass null for a bare write (e.g. a data-layer
 // convert). Media/source/eS/embedded headers come from `options`. Returns false
-// on I/O error or when seqData has no channels/frames.
+// on I/O error or when seqData has no channels/frames. A file already at path is
+// replaced only once the new one is complete (ShowFileGuard::WriteFileAtomically).
 bool Write(const std::string& path,
            SequenceData& seqData,
            SequenceElements* elements,
@@ -93,5 +94,12 @@ bool WriteModel(const std::string& path,
                 uint32_t startFrame = 0,
                 uint32_t endFrame = UINT32_MAX,
                 const std::string& mediaFile = "");
+
+// Fill seqData, already sized for the sequence, with the frames of the fseq at
+// `path`; channels the file does not hold are zeroed. Returns false, with every
+// frame zeroed, when the file is missing, unreadable or has a different frame
+// count or step time, or when the frames need more free storage than there is
+// (see SequenceData::StorageToWrite).
+bool ReadFrames(const std::string& path, SequenceData& seqData);
 
 } // namespace FSEQFileIO

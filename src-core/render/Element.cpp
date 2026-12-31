@@ -19,6 +19,7 @@
 #include <log.h>
 #include "SequenceElements.h"
 #include "RenderContext.h"
+#include "RenderUtils.h"
 
 Element::Element(SequenceElements *p, const std::string &name) :
 parent(p),
@@ -40,6 +41,32 @@ Element::~Element() {
     }
     mEffectLayers.clear();
     listener = nullptr; // dont delete it ... as it was a passed in sequence elements pointer ... but explicitly forget it so someone doesnt delete it later
+}
+
+void Element::ForEachEffectLayer(const EffectLayerVisitor& fn)
+{
+    for (auto* layer : mEffectLayers) {
+        fn(this, layer);
+    }
+}
+
+void StrandElement::ForEachEffectLayer(const EffectLayerVisitor& fn)
+{
+    Element::ForEachEffectLayer(fn);
+    for (auto* layer : mNodeLayers) {
+        fn(this, layer);
+    }
+}
+
+void ModelElement::ForEachEffectLayer(const EffectLayerVisitor& fn)
+{
+    Element::ForEachEffectLayer(fn);
+    for (auto* sub : mSubModels) {
+        sub->ForEachEffectLayer(fn);
+    }
+    for (auto* strand : mStrands) {
+        strand->ForEachEffectLayer(fn);
+    }
 }
 
 std::string Element::GetTypeDescription() const
@@ -357,6 +384,23 @@ TimingElement::TimingElement(SequenceElements *p, const std::string &name)
 TimingElement::~TimingElement() {
 }
 
+int TimingElement::FixedInterval(int intervalMS, double frequency)
+{
+    const int interval = RoundToMultipleOfPeriod(intervalMS, frequency);
+    return interval == 0 && intervalMS > 0 ? (int)(1000 / frequency) : interval;
+}
+
+std::vector<std::pair<int, int>> TimingElement::FixedMarks(int intervalMS, int durationMS, double frequency)
+{
+    std::vector<std::pair<int, int>> marks;
+    if (intervalMS < 1) return marks;
+    const int end = RoundToMultipleOfPeriod(durationMS, frequency);
+    for (int time = 0; time < end; time += intervalMS) {
+        marks.emplace_back(time, time + intervalMS);
+    }
+    return marks;
+}
+
 void TimingElement::Unfix()
 {
     XL_SEQ_MUTATION("TimingElement::Unfix");
@@ -444,11 +488,11 @@ int StrandElement::GetNodeNumber(NodeLayer* nl)
 void StrandElement::InitFromModel(Model &model) {
     int nc = model.GetStrandLength(mStrand);
     mName = model.GetStrandName(mStrand);
-    for (size_t x = 0; x < mNodeLayers.size(); x++) {
-        mNodeLayers[x]->SetNodeName(model.GetNodeName(x));
+    for (int x = 0; x < static_cast<int>(mNodeLayers.size()); x++) {
+        mNodeLayers[x]->SetNodeName(model.GetStrandNodeName(mStrand, x));
     }
     while (mNodeLayers.size() < static_cast<size_t>(nc)) {
-        NodeLayer *nl = new NodeLayer(this, model.GetNodeName(mNodeLayers.size()));
+        NodeLayer *nl = new NodeLayer(this, model.GetStrandNodeName(mStrand, static_cast<int>(mNodeLayers.size())));
         mNodeLayers.push_back(nl);
     }
 }
@@ -860,18 +904,20 @@ void ModelElement::Init(Model &model) {
         //no strands for a model group
         return;
     }
+    // Runs for each model whenever the rows are built. The order is nearly always
+    // the same as in the model, so look at the next one before searching.
+    size_t next = 0;
     for (const auto& sm : model.GetSubModels()) {
-        bool found = false;
-        for (const auto& sm2 : mSubModels) {
-            if (sm2->GetName() == sm->Name())
-            {
-                found = true;
-                break;
+        if (next >= mSubModels.size() || mSubModels[next]->GetName() != sm->Name()) {
+            next = 0;
+            while (next < mSubModels.size() && mSubModels[next]->GetName() != sm->Name()) {
+                ++next;
+            }
+            if (next == mSubModels.size()) {
+                mSubModels.push_back(new SubModelElement(this, sm->Name()));
             }
         }
-        if (!found) {
-            mSubModels.push_back(new SubModelElement(this, sm->Name()));
-        }
+        ++next;
     }
     int ns = model.GetNumStrands();
     for (int x = 0; x < ns; x++) {

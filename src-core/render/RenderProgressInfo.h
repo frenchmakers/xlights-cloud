@@ -35,7 +35,7 @@ class RenderProgressInfo {
 public:
     explicit RenderProgressInfo(std::function<void(bool)>&& cb)
         : callback(std::move(cb)),
-          numRows(0), startFrame(0), endFrame(0),
+          numRows(0), startFrame(0), endFrame(0), firstWritten(0), lastWritten(-1),
           jobs(nullptr), aggregators(nullptr), progressSink(nullptr),
           jobsRemaining(0), completed(false)
     {}
@@ -53,6 +53,10 @@ public:
     std::atomic<int> numRows;
     int startFrame;
     int endFrame;
+    // startFrame to endFrame, widened by what was dirty on the rows (ComputeRenderRange).
+    // Only set for frames kept in files, for HasStorageFor.
+    int firstWritten;
+    int lastWritten;
     IRenderJobStatus** jobs;     // owned array; each entry deleted by UpdateRenderStatus
     AggregatorRenderer** aggregators; // owned array
     IRenderProgressSink* progressSink; // owned; deleted when render group completes
@@ -84,6 +88,10 @@ public:
     std::atomic<bool> setupFailed{ false };
     // What the callback is told: some frames may not hold what they should.
     bool IsIncomplete() const { return abortRequested.load() || setupFailed.load(); }
+    // Stopped part way, or never begun. Otherwise an incomplete batch rendered every
+    // row but the ones its setup left out. Holds after CleanupJobs(), which clears
+    // numRows, as hosts ask just before the callback. Only once the batch completed.
+    bool IsStopped() const { return abortRequested.load() || (setupFailed.load() && totalJobs == 0); }
 
     // Stall watchdog state (see RenderEngine::CheckForStalledRender).
     long long lastProgressSum = -1;
@@ -97,8 +105,9 @@ public:
     std::chrono::steady_clock::time_point lastFrameTime = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point lastStallReport = std::chrono::steady_clock::now();
 
-    // Scheduler telemetry, logged to the render log when the batch completes.
+    // Jobs the setup built; 0 when there was nothing to render or it failed before that.
     int totalJobs = 0;
+    // Scheduler telemetry, logged to the render log when the batch completes.
     std::atomic<int> suspendCount{0};
     std::atomic<int> parkCount{0};
     std::atomic<long long> suspendedNs{0}; // Σ time jobs sat suspended on upstream

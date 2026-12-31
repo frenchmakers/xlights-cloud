@@ -22,12 +22,17 @@
 #include <algorithm>
 #include <cassert>
 #include <filesystem>
+#include <optional>
 
 #pragma region Static Functions
 std::map<std::string, std::map<std::string, std::list<ControllerCaps*>>> ControllerCaps::__controllers;
 // Owns the loaded .xcontroller xml_documents — ControllerCaps instances hold
 // xml_node references into these, so the docs must outlive every cap.
 std::vector<pugi::xml_document> ControllerCaps::__sourceDocs;
+// The resources folder a load last found no controllers folder in. Every lookup
+// comes through LoadControllers, so without this each one would search the disk
+// and log the error again.
+static std::optional<std::string> __noControllersIn;
 
 inline ControllerCaps *FindVariant(std::list<ControllerCaps*> &variants, const std::string &var) {
 
@@ -71,6 +76,7 @@ static void merge(std::map<std::string, pugi::xml_node> &abstracts, const std::s
 void ControllerCaps::LoadControllers() {
 
     if (__controllers.size() != 0) return;
+    if (__noControllersIn == FileUtils::GetResourcesDir()) return;
 
     std::string d = FileUtils::GetResourcesDir() + "/controllers";
 
@@ -87,6 +93,7 @@ void ControllerCaps::LoadControllers() {
 #endif
     }
 
+    const bool lookedUp = !ec;
     if (std::filesystem::exists(d, ec)) {
         std::vector<std::string> files;
         for (const auto& entry : std::filesystem::directory_iterator(d, ec)) {
@@ -161,7 +168,9 @@ void ControllerCaps::LoadControllers() {
             }
         }
     } else {
-        spdlog::error("Controllers folder not found " + d);
+        spdlog::error("Controllers folder not found " + d + (ec ? ": " + ec.message() : std::string()));
+        // After an error the folder may be there at the next lookup.
+        if (lookedUp && !ec) __noControllersIn = FileUtils::GetResourcesDir();
     }
 }
 
@@ -177,6 +186,7 @@ void ControllerCaps::UnloadControllers() {
     }
     __controllers.clear();
     __sourceDocs.clear();
+    __noControllersIn.reset();
 }
 
 std::list<std::string> ControllerCaps::GetVendors(const std::string& type) {
@@ -482,6 +492,12 @@ bool ControllerCaps::UniversesMustBeSequential() const {
     return DoesXmlNodeExist(_config, "UniversesMustBeSequential");
 }
 
+bool ControllerCaps::PixelPortsMustBeSequential() const {
+
+    // the ports are parts of one stream: none empty, and each starts where the one before it ends
+    return DoesXmlNodeExist(_config, "PixelPortsMustBeSequential");
+}
+
 bool ControllerCaps::NoWebUI() const
 {
     return DoesXmlNodeExist(_config, "NoWebUI");
@@ -680,6 +696,12 @@ int ControllerCaps::GetMaxSerialPortChannels() const {
 int ControllerCaps::GetMaxDDPChannels() const {
 
     return (int)strtol(GetXmlNodeContent(_config, "MaxDDPChannels", "0").c_str(), nullptr, 10);
+}
+
+int ControllerCaps::GetDDPChannelsPerPixel() const {
+
+    // 0 (or absent) = not checked
+    return (int)strtol(GetXmlNodeContent(_config, "DDPChannelsPerPixel", "0").c_str(), nullptr, 10);
 }
 
 int ControllerCaps::GetMaxInputUniverseChannels() const {

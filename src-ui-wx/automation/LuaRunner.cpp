@@ -89,7 +89,7 @@ std::list<std::string> LuaRunner::PromptMultiSelection(sol::object const& items,
     wxArrayString itemList = getArrayString(items);
 
     // pre-select all items
-    CheckboxSelectDialog dlg(_frame, message, itemList, itemList);
+    CheckboxSelectDialog dlg(_frame, _("Select Items"), itemList, itemList, message);
 
     std::list<std::string> result;
     if (dlg.ShowModal() == wxID_OK) {
@@ -108,6 +108,7 @@ std::pair<std::list<std::string>, bool> LuaRunner::PromptSequences() const
 
     BatchRenderDialog dlg(_frame, _frame->GetOutputManager());
     dlg.SetTitle("Select Sequences");
+    dlg.Button_Ok->SetLabel("OK"); // the script decides what to do with the sequences
     if (dlg.Prepare(_frame->GetShowDirectory()) && dlg.ShowModal() == wxID_OK) {
         wxArrayString files = dlg.GetFileList();
 
@@ -153,9 +154,12 @@ bool LuaRunner::Run_Script(std::string const& filepath, std::function<void(std::
     std::string const path = lua["package"]["path"];
 
     std::string const user_scripts_folder = GetUserScriptFolder();
-    std::string const system_scripts_folder = GetUserScriptFolder();
-    lua["package"]["path"] = path + ";" + system_scripts_folder + "?.lua;" + user_scripts_folder + "?.lua ";
+    std::string const system_scripts_folder = GetSystemScriptFolder() + GetPathSeparator();
+    lua["package"]["path"] = path + ";" + user_scripts_folder + "?.lua;" + system_scripts_folder + "?.lua";
 
+    lua.set("userscriptsfolder", user_scripts_folder);
+    lua.set("systemscriptsfolder", system_scripts_folder);
+    // the original names, kept so existing scripts still run
     lua.set("userscripsfolder", user_scripts_folder);
     lua.set("systemscripsfolder", system_scripts_folder);
     lua.set("showfolder", _frame->GetShowDirectory());

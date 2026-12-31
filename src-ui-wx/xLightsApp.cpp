@@ -43,6 +43,7 @@ void SetHeadlessNoDock(); // ExternalHooksMacOSUI.mm — demote to background (n
 #include <wx/slider.h>
 #include <wx/choice.h>
 #include <wx/combobox.h>
+#include <wx/renderer.h>
 #include <algorithm>
 #include <chrono>
 
@@ -1069,8 +1070,37 @@ static void AttachParentConsole()
 }
 #endif
 
+#ifdef __WXOSX__
+// The generic wxListCtrl and wxTreeCtrl always write the selected row in black while they do not
+// have the focus. In dark mode the row behind it is dark grey, so draw it in light grey.
+class xlSelectionRenderer : public wxDelegateRendererNative
+{
+public:
+    xlSelectionRenderer() :
+        wxDelegateRendererNative(wxRendererNative::GetDefault())
+    {
+    }
+
+    void DrawItemSelectionRect(wxWindow* win, wxDC& dc, const wxRect& rect, int flags = 0) override
+    {
+        if (!IsDarkMode() || (flags & wxCONTROL_SELECTED) == 0 || (flags & wxCONTROL_FOCUSED) != 0) {
+            wxDelegateRendererNative::DrawItemSelectionRect(win, dc, rect, flags);
+            return;
+        }
+        wxDCBrushChanger brush(dc, wxBrush(wxColour(170, 170, 170)));
+        wxDCPenChanger pen(dc, *wxTRANSPARENT_PEN);
+        dc.DrawRectangle(rect);
+    }
+};
+#endif
+
 bool xLightsApp::OnInit()
 {
+#ifdef __WXOSX__
+    // The first Get() makes the default renderer and would throw ours away if it came after Set().
+    wxRendererNative::Get();
+    wxRendererNative::Set(new xlSelectionRenderer());
+#endif
 #ifdef __WXMSW__
     AttachParentConsole();
 #endif
@@ -1572,11 +1602,17 @@ bool xLightsApp::OnInit()
             for (uint64_t fr = 0; fr < frames; ++fr) {
                 std::fill(buf.begin(), buf.end(), 0);
                 FSEQFile::FrameData* d = f->getFrame((uint32_t)fr);
-                if (d) { d->readFrame(buf.data(), maxCh); delete d; }
+                if (d == nullptr || !d->readFrame(buf.data(), maxCh)) f->noteReadFailed();
+                delete d;
                 h = fnv(h, buf.data(), maxCh);
                 for (auto& m : models) {
                     m.h = fnv(m.h, buf.data() + m.first, m.last - m.first);
                 }
+            }
+            if (f->readFailed()) {
+                printf("--fseqhash: some frames of %s could not be read\n", path.c_str());
+                rc = 2;
+                continue;
             }
             std::string base = path;
             const size_t slash = base.find_last_of("/\\");
@@ -1685,8 +1721,10 @@ bool xLightsApp::OnInit()
             std::fill(bb.begin(), bb.end(), 0);
             FSEQFile::FrameData* da = fa->getFrame(fr);
             FSEQFile::FrameData* db = fb->getFrame(fr);
-            if (da) { da->readFrame(ba.data(), maxCh); delete da; }
-            if (db) { db->readFrame(bb.data(), maxCh); delete db; }
+            if (da == nullptr || !da->readFrame(ba.data(), maxCh)) fa->noteReadFailed();
+            if (db == nullptr || !db->readFrame(bb.data(), maxCh)) fb->noteReadFailed();
+            delete da;
+            delete db;
             for (uint32_t c = 0; c < maxCh; ++c) {
                 if (ba[c] != bb[c]) {
                     ++diffSamples;
@@ -1706,6 +1744,13 @@ bool xLightsApp::OnInit()
                 pngFrames.size() < MAX_PNG_FRAMES) {
                 pngFrames.emplace_back(fr, std::make_pair(ba, bb));
             }
+        }
+        if (fa->readFailed() || fb->readFailed()) {
+            for (const auto* f : { fa.get(), fb.get() }) {
+                if (f->readFailed()) printf("--fseqcmp: some frames of %s could not be read\n", f->getFilename().c_str());
+            }
+            fflush(stdout);
+            std::exit(2);
         }
         // Loaded at most once and shared by the PNG dump and the per-model
         // channel mapping below - LoadShowFolder is seconds, not free.
@@ -2080,6 +2125,16 @@ bool xLightsApp::OnInit()
                 if (!ctx.OpenSequence(seqPath)) { allOk = false; continue; }
                 if (!ctx.RenderAndWait()) {
                     allOk = false;
+                    if (const std::string problem = !ctx.StorageProblem().empty() ? ctx.StorageProblem() : ctx.CanvasProblem(); !problem.empty()) {
+                        fprintf(stderr, "%s: not rendered, its fseq was left as it was. %s\n", seqPath.c_str(), problem.c_str());
+                        (void)ctx.CloseSequence(); // already counted as failed; the next OpenSequence closes again and checks
+                        continue;
+                    }
+                    if (ctx.RenderStopped()) {
+                        fprintf(stderr, "%s: the render did not finish, so its fseq was left as it was\n", seqPath.c_str());
+                        (void)ctx.CloseSequence();
+                        continue;
+                    }
                     fprintf(stderr, "%s: the render did not complete, so its fseq may be missing models\n", seqPath.c_str());
                 }
                 wxFileName outFn(seq);

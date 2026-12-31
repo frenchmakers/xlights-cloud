@@ -11,10 +11,14 @@
 #include <algorithm>
 #include <atomic>
 #include <cassert>
+#include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <map>
+#include <spdlog/fmt/fmt.h>
 
 #include <log.h>
 
@@ -49,6 +53,7 @@ static std::atomic<int64_t> FREE_STORAGE_FOR_TESTING{ -1 };
 // How many more temporary files may be opened / mapped before each fails; -1 = never fail.
 static std::atomic<int> TEMP_FILE_OPENS_LEFT_FOR_TESTING{ -1 };
 static std::atomic<int> TEMP_FILE_MAPS_LEFT_FOR_TESTING{ -1 };
+static std::atomic<int> DIRECT_WRITES_LEFT_FOR_TESTING{ -1 };
 
 #ifdef USE_MMAP_BLOCKS
 std::list<std::unique_ptr<SequenceData::DataBlock>> SequenceData::HUGE_BLOCK_CACHE;
@@ -150,24 +155,35 @@ static std::map<unsigned char*, MappedFile>& MappedFiles() {
 // Held from a passed storage check until the files it was for are mapped.
 static std::mutex STORAGE_RESERVE_LOCK;
 
+// When a file last gave its space back, which can take a moment to count as free.
+static std::atomic<std::chrono::steady_clock::rep> LAST_FILE_RELEASE{ 0 };
+
+static bool ReleasedAFileJustNow() {
+    const auto last = LAST_FILE_RELEASE.load();
+    return last != 0 && std::chrono::steady_clock::now().time_since_epoch() - std::chrono::steady_clock::duration(last) < std::chrono::seconds(1);
+}
+
 static void ReleaseMappedFile(unsigned char* data) {
     std::unique_lock<std::mutex> lock(MAPPED_FILES_LOCK);
     auto it = MappedFiles().find(data);
     if (it != MappedFiles().end()) {
         close(it->second.fd);
         MappedFiles().erase(it);
+        LAST_FILE_RELEASE = std::chrono::steady_clock::now().time_since_epoch().count();
     }
+}
+
+static uint64_t UnwrittenBytes(const MappedFile& file) {
+    struct stat st;
+    const uint64_t written = fstat(file.fd, &st) == 0 ? (uint64_t)st.st_blocks * 512 : 0;
+    return written < file.size ? file.size - written : 0;
 }
 
 static uint64_t UnwrittenMappedFileBytes() {
     std::unique_lock<std::mutex> lock(MAPPED_FILES_LOCK);
     uint64_t unwritten = 0;
     for (const auto& [data, file] : MappedFiles()) {
-        struct stat st;
-        const uint64_t written = fstat(file.fd, &st) == 0 ? (uint64_t)st.st_blocks * 512 : 0;
-        if (written < file.size) {
-            unwritten += file.size - written;
-        }
+        unwritten += UnwrittenBytes(file);
     }
     return unwritten;
 }
@@ -190,6 +206,9 @@ static int OpenTempFile(size_t sz) {
     }
     unlink(tmpPath.c_str());
     fcntl(fd, F_SETFD, FD_CLOEXEC);
+#ifdef __APPLE__
+    fcntl(fd, F_NOCACHE, 1); // for WriteFrame; stores through the mapping are not affected
+#endif
     if (ftruncate(fd, sz) != 0) {
         close(fd);
         return -1;
@@ -279,6 +298,76 @@ bool SequenceData::ZeroFileBackedBlocks() {
 #endif
 }
 
+#ifdef __APPLE__
+static bool OverHalfOfMemory(size_t totalSize) {
+    int mib[2] = { CTL_HW, HW_MEMSIZE };
+    uint64_t physMem = 0;
+    size_t len = sizeof(physMem);
+    sysctl(mib, 2, &physMem, &len, nullptr, 0);
+    return physMem > 0 && totalSize > (physMem / 2);
+}
+#endif
+
+bool SequenceData::PrefersDirectWrites() const {
+#ifdef __APPLE__
+    return FILE_BACKED_FOR_TESTING || OverHalfOfMemory((size_t)_bytesPerFrame * _numFrames);
+#else
+    return false;
+#endif
+}
+
+std::atomic<uint64_t> SequenceData::directWrites{ 0 };
+
+void SequenceData::FailDirectWritesForTesting(int writesBeforeFailure) {
+    DIRECT_WRITES_LEFT_FOR_TESTING = writesBeforeFailure;
+}
+
+void SequenceData::WriteFrame(unsigned int frame, size_t start, const unsigned char* src, size_t len) {
+    if (frame >= _numFrames || start > _numChannels || len > _numChannels - start) {
+        return;
+    }
+    unsigned char* const dst = _frames[frame]._data + start;
+#ifdef __APPLE__
+    int fd = -1;
+    size_t offset = 0;
+    {
+        std::unique_lock<std::mutex> lock(MAPPED_FILES_LOCK);
+        auto it = MappedFiles().upper_bound(dst);
+        if (it != MappedFiles().begin()) {
+            --it;
+            if (dst + len <= it->first + it->second.size) {
+                // our own descriptor: a clear can close the file's during the write
+                fd = fcntl(it->second.fd, F_DUPFD_CLOEXEC, 0);
+                offset = dst - it->first;
+            }
+        }
+    }
+    if (fd >= 0) {
+        const size_t head = std::min(len, (DIRECT_WRITE_PAGE - offset % DIRECT_WRITE_PAGE) % DIRECT_WRITE_PAGE);
+        const size_t whole = (len - head) / DIRECT_WRITE_PAGE * DIRECT_WRITE_PAGE;
+        errno = 0;
+        const bool written = whole > 0 && !InjectedFailure(DIRECT_WRITES_LEFT_FOR_TESTING) &&
+                             pwrite(fd, src + head, whole, (off_t)(offset + head)) == (ssize_t)whole;
+        const int err = errno;
+        close(fd);
+        if (written) {
+            // The part pages can hold other rows' channels.
+            memcpy(dst, src, head);
+            memcpy(dst + head + whole, src + head + whole, len - head - whole);
+            ++directWrites;
+            return;
+        }
+        if (whole > 0) {
+            static std::atomic<bool> warned{ false };
+            if (!warned.exchange(true)) {
+                spdlog::warn("Could not write sequence data to its file ({}); storing it through the mapping.", err ? strerror(err) : "short write");
+            }
+        }
+    }
+#endif
+    memcpy(dst, src, len);
+}
+
 bool SequenceData::ShouldUseFileBacked(size_t totalSize) {
     if (FILE_BACKED_FOR_TESTING) {
         return true;
@@ -286,12 +375,7 @@ bool SequenceData::ShouldUseFileBacked(size_t totalSize) {
 #if TARGET_OS_IOS
     return true; // always on iPad — jetsam is the constraint
 #elif defined(__APPLE__)
-    // Use file-backed if sequence would consume >50% of physical memory
-    int mib[2] = { CTL_HW, HW_MEMSIZE };
-    uint64_t physMem = 0;
-    size_t len = sizeof(physMem);
-    sysctl(mib, 2, &physMem, &len, nullptr, 0);
-    return physMem > 0 && totalSize > (physMem / 2);
+    return OverHalfOfMemory(totalSize);
 #else
     return false; // Linux/Windows: keep current behavior
 #endif
@@ -301,8 +385,123 @@ void SequenceData::SetFreeStorageForTesting(int64_t bytes) {
     FREE_STORAGE_FOR_TESTING = bytes;
 }
 
+#ifdef USE_MMAP_BLOCKS
+// Room for what else a render writes: the render cache and the fseq, and on a Mac the
+// swap file, which grew by 3 GB in a 34 GB render with 16 GB of memory.
+static uint64_t RenderExtraBytes(uint64_t totalSize) {
+#if TARGET_OS_IOS
+    const uint64_t most = 1024 * 1024 * 1024;
+#else
+    const uint64_t most = 4ULL * 1024 * 1024 * 1024;
+#endif
+    return std::min<uint64_t>(totalSize / 4, most);
+}
+
+// Free storage where the temporary files are; false when it can't be read.
+static bool ReadFreeStorage(uint64_t& available) {
+    const int64_t injected = FREE_STORAGE_FOR_TESTING;
+    if (injected >= 0) {
+        available = (uint64_t)injected;
+        return true;
+    }
+    std::error_code ec;
+    const auto space = std::filesystem::space(TempFolder(), ec);
+    if (ec) {
+        spdlog::warn("Could not read the free storage: {}", ec.message());
+        return false;
+    }
+    available = space.available;
+    return true;
+}
+#endif
+
+std::string SequenceData::Storage::Text() const {
+    // rounded so that the two never read the same
+    const double tenth = 100.0 * 1000.0 * 1000.0;
+    return fmt::format("It needs {:.1f} GB and {:.1f} GB is free.", std::ceil(needed / tenth) / 10.0, std::floor(available / tenth) / 10.0);
+}
+
+bool SequenceData::NeedsStorageToWrite() const {
+#if defined(USE_MMAP_BLOCKS) && !TARGET_OS_IOS
+    return std::any_of(_dataBlocks.begin(), _dataBlocks.end(), [](const auto& b) { return b->type == BlockType::FILE_BACKED; });
+#else
+    return false;
+#endif
+}
+
+bool SequenceData::KeptInFiles(uint64_t bytes) {
+#if defined(USE_MMAP_BLOCKS) && !TARGET_OS_IOS
+    return bytes > 0 && ShouldUseFileBacked(bytes);
+#else
+    return false;
+#endif
+}
+
+SequenceData::Storage SequenceData::StorageToLoad(uint64_t bytes) {
+    Storage storage;
+#if defined(USE_MMAP_BLOCKS) && !TARGET_OS_IOS
+    if (!KeptInFiles(bytes)) {
+        return storage;
+    }
+    while (true) {
+        const uint64_t others = UnwrittenMappedFileBytes();
+        uint64_t available = 0;
+        if (!ReadFreeStorage(available)) {
+            return Storage();
+        }
+        storage.needed = bytes + RenderExtraBytes(bytes);
+        storage.available = available - std::min(available, others);
+        if (storage.Enough() || !ReleasedAFileJustNow()) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+#endif
+    return storage;
+}
+
+SequenceData::Storage SequenceData::StorageToWrite(unsigned int startFrame, unsigned int endFrame, bool wait, unsigned int promisedFrames) const {
+    Storage storage;
+    // init() has already made sure of it on iPad.
+#if defined(USE_MMAP_BLOCKS) && !TARGET_OS_IOS
+    if (startFrame > endFrame || startFrame >= _numFrames) {
+        return storage;
+    }
+    const uint64_t frames = std::min(endFrame, _numFrames - 1) - startFrame + 1;
+    while (true) {
+        // Both in one pass: a render's setup can swap the files of these frames for empty
+        // ones at any moment (ZeroFileBackedBlocks), which must not look like someone else's.
+        uint64_t own = 0;
+        uint64_t others = 0; // storage promised to other sequence data isn't free
+        bool fileBacked = false;
+        {
+            std::unique_lock<std::mutex> lock(MAPPED_FILES_LOCK);
+            for (const auto& [data, file] : MappedFiles()) {
+                const bool mine = std::any_of(_dataBlocks.begin(), _dataBlocks.end(), [data = data](const auto& b) { return b->data == data; });
+                (mine ? own : others) += UnwrittenBytes(file);
+                fileBacked = fileBacked || mine;
+            }
+        }
+        uint64_t available = 0;
+        if (!fileBacked || !ReadFreeStorage(available)) {
+            return Storage();
+        }
+        const uint64_t toWrite = std::min<uint64_t>(own, (frames + promisedFrames) * _bytesPerFrame);
+        storage.needed = toWrite + RenderExtraBytes(frames == _numFrames ? frames * _bytesPerFrame : toWrite);
+        storage.available = available - std::min(available, others);
+        if (storage.Enough() || !wait || !ReleasedAFileJustNow()) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+#endif
+    return storage;
+}
+
 // iPadOS panics, restarting the iPad, when dirty pages of a mapped file have no
-// storage to be written to.
+// storage to be written to. So does macOS, but there the frames are only looked at
+// once they are written (see StorageToWrite): a sequence too big to render can
+// still be opened and edited.
 bool SequenceData::StorageHasRoomFor(uint64_t totalSize, bool wait, std::unique_lock<std::mutex>& reserve) {
 #ifdef USE_MMAP_BLOCKS
 #if !TARGET_OS_IOS
@@ -310,24 +509,14 @@ bool SequenceData::StorageHasRoomFor(uint64_t totalSize, bool wait, std::unique_
         return true;
     }
 #endif
-    // Room for what else a render writes: the render cache and the fseq.
-    const uint64_t needed = totalSize + std::min<uint64_t>(totalSize / 4, 1024 * 1024 * 1024);
+    const uint64_t needed = totalSize + RenderExtraBytes(totalSize);
     uint64_t available = 0;
     // The space of files just unmapped can take a moment to come back.
     const int maxTries = wait ? 10 : 1;
     for (int tries = 1;; ++tries) {
         reserve = std::unique_lock<std::mutex>(STORAGE_RESERVE_LOCK);
-        const int64_t injected = FREE_STORAGE_FOR_TESTING;
-        if (injected >= 0) {
-            available = (uint64_t)injected;
-        } else {
-            std::error_code ec;
-            const auto space = std::filesystem::space(TempFolder(), ec);
-            if (ec) {
-                spdlog::warn("Could not read the free storage: {}", ec.message());
-                return true;
-            }
-            available = space.available;
+        if (!ReadFreeStorage(available)) {
+            return true;
         }
         available -= std::min(available, UnwrittenMappedFileBytes());
         if (available >= needed) {
@@ -628,12 +817,30 @@ void SequenceData::init(unsigned int numChannels, unsigned int numFrames, unsign
     }
     else {
         spdlog::debug("Sequence memory released.");
+        SetLayoutIsNewer(false);
     }
     _invalidFrame._data = (unsigned char*)calloc(1, _bytesPerFrame);
     _invalidFrame._numChannels = _numChannels;
 }
 
 
+
+void SequenceData::SetLayoutIsNewer(bool newer)
+{
+    if (newer) {
+        ++_layoutEdits;
+    } else {
+        _renderedLayoutEdits = _layoutEdits.load();
+    }
+}
+
+void SequenceData::RenderedLayoutEdits(uint32_t edits)
+{
+    // Not when a later render finished first, or the sequence was closed meanwhile.
+    if (edits > _renderedLayoutEdits.load()) {
+        _renderedLayoutEdits = edits;
+    }
+}
 
 // This encodes the sequence data grouped by channel
 std::string SequenceData::base64_encode()

@@ -48,6 +48,7 @@ namespace Collab { struct LayoutFiles; }
 #include "render/LayoutAlign.h"
 #include "render/ViewCube.h"
 #include <wx/aui/aui.h>
+#include <wx/settings.h>
 
 #include <algorithm>
 #include <functional>
@@ -86,6 +87,36 @@ class impTreeItemData;
 class Motion3DEvent;
 
 wxDECLARE_EVENT(EVT_LISTITEM_CHECKED, wxCommandEvent);
+
+// Dock art of the Sequencer and Layout panes.
+#ifdef __WXOSX__
+// wxWidgets draws the titles with wxSYS_COLOUR_INACTIVECAPTION on macOS, which
+// is a window frame colour: light grey on light grey in light mode.
+class PaneDockArt : public wxAuiDefaultDockArt {
+public:
+    PaneDockArt() { SetTitleColour(); }
+    void UpdateColoursFromSystem() override {
+        wxAuiDefaultDockArt::UpdateColoursFromSystem();
+        SetTitleColour();
+    }
+
+private:
+    void SetTitleColour() {
+        SetColour(wxAUI_DOCKART_INACTIVE_CAPTION_TEXT_COLOUR, wxSystemSettings::GetColour(wxSYS_COLOUR_INACTIVECAPTIONTEXT));
+    }
+};
+#elif defined(__WXMSW__)
+// wxWidgets draws the titles in 8 point Arial, smaller than every other text.
+class PaneDockArt : public wxAuiDefaultDockArt {
+public:
+    PaneDockArt() {
+        SetFont(wxAUI_DOCKART_CAPTION_FONT, wxSystemSettings::GetFont(wxSYS_DEFAULT_GUI_FONT));
+        SetMetric(wxAUI_DOCKART_CAPTION_SIZE, 20); // DIP, wxWidgets scales it
+    }
+};
+#else
+using PaneDockArt = wxAuiDefaultDockArt;
+#endif
 
 // Wrapper that owns a pugi::xml_document and exposes its root as a pugi::xml_node.
 // Keeps the document alive as long as this object exists.
@@ -167,6 +198,10 @@ class LayoutPanel: public wxPanel
 		void ShowLoadingOverlay(const wxString& message);
 		void HideLoadingOverlay();
 
+		// Brings the "Set up your show" card, the line above the preview and the
+		// empty model list's text in line with the show and the active tool.
+		void UpdateStartHints();
+
 		wxPanel* PanelGroups = nullptr;
 		wxPanel* PanelControllers = nullptr;
 
@@ -192,14 +227,27 @@ class LayoutPanel: public wxPanel
         void ShowSettingsPropGrid();
         wxPanel* _loadingOverlay = nullptr;
         wxStaticText* _loadingOverlayLabel = nullptr;
+        wxScrolledWindow* _startCard = nullptr;     // shown in place of modelPreview
+        wxStaticText* _previewHint = nullptr;
+        wxStaticText* _noModelsText = nullptr;
+        bool _startCardAllowed = true;
+        bool _startCardDismissed = false;           // by a right-click, until a model exists
+        bool _startHintsQueued = false;
+        void CreateStartCard();
+        void ChooseHousePhoto();
+        void ShowAddModelMenu(wxWindow* button);
+        // UpdateStartHints() once the current event is done.
+        void QueueStartHintsUpdate();
         wxAuiManager* layout_mgr = nullptr;
         wxString _savedFloatingPerspective;
-        int _savedSashPos = -1;
+        int _savedSashPos = -1; // DIP
+        bool _defaultSash = false; // the user has not placed the sash, so the default width applies
         bool _auiInitialized = false;
         void UpdateLayoutSplitter();
         void ReapplyPaneAttributes();
         void DockPanesOnMissingDisplays();
-        int LeftPanelMinWidth() const; // 18% of splitter width, floor kMinPaneWidth
+        wxSize FloatingPaneSize() const;
+        int LeftPanelDefaultWidth() const;
 		wxTreeListCtrl* TreeListViewModels = nullptr;
         wxDataViewModel* TreeListMiewInternalModel = nullptr;
         wxTreeListCtrl* TreeListViewGroups = nullptr;
@@ -376,6 +424,7 @@ class LayoutPanel: public wxPanel
 		void OnPreviewMouseWheelUp(wxMouseEvent& event);
 		void ZoomPreview(float factor, const wxPoint& pointer);
 		void OnPreviewModelPopup(wxCommandEvent &event);
+		void SetSelectedSegmentSize();
 		void OnCheckBoxOverlapClick(wxCommandEvent& event);
 		void OnButtonSavePreviewClick(wxCommandEvent& event);
 		void OnPropertyGridChange(wxPropertyGridEvent& event);
@@ -404,6 +453,9 @@ class LayoutPanel: public wxPanel
         void OnModelFilterCancelBtn(wxCommandEvent& event);
         void OnGroupFilterTextChanged(wxCommandEvent& event);
         void OnGroupFilterCancelBtn(wxCommandEvent& event);
+        void ApplyModelFilter();
+        void ApplyGroupFilter();
+        void ApplyTreeFilter(wxTreeListCtrl* tree, const wxString& text);
         void DockAll();
         void ResetToDefaults();
         void HideFloatingPanes();
@@ -502,8 +554,11 @@ class LayoutPanel: public wxPanel
         void SetDisplay2DGridSpacing(bool grid, long spacing);
         void SetDisplay2DCenter0(bool bb);
         void ReloadModelList();
+        bool UpdateModelRows(const std::string& select);
+        void UpdatePreviewModels(std::vector<Model*>& models);
         void refreshModelList();
         void refreshObjectList();
+        // With nothing or several selected it shows the background properties.
         void resetPropertyGrid();
         void updatePropertyGrid();
         void ClearSelectedModelGroup();
@@ -600,11 +655,11 @@ class LayoutPanel: public wxPanel
         int ViewObjectsSelectedCount() const;
         int GetSelectedModelIndex() const;
         Model* GetModelFromTreeItem(wxTreeListItem treeItem);
-        wxTreeListItem GetTreeItemFromModel(Model* model);
+        wxString GetModelNameFromTreeItem(wxTreeListItem treeItem);
         std::vector<Model*> GetSelectedModelsFromGroup(wxTreeListItem groupItem, bool nested = true);
         std::vector<Model*> GetSelectedModelsForEdit(bool incSubModels = false);
         void SetTreeModelSelected(Model* model, bool isPrimary);
-        void SetTreeGroupModelsSelected(Model* model, bool isPrimary);
+        void SetTreeGroupModelsSelected(wxTreeListItem groupItem, Model* model, bool isPrimary);
         void SetTreeSubModelSelected(Model* model, bool isPrimary);
         void CheckModelForOverlaps(Model* model);
         std::vector<std::list<std::string>> GetSelectedTreeModelPaths();
@@ -612,6 +667,8 @@ class LayoutPanel: public wxPanel
         wxTreeListItem GetTreeItemBranch(wxTreeListItem parent, std::string branchName);
         void ReselectTreeModels(std::vector<std::list<std::string>> modelPaths);
         void SelectModelInTree(Model* modelToSelect, bool preserveFilter = false);
+        void ShowPageHolding(const Model* modelToSelect);
+        void SelectModelsInTree(const std::vector<Model*>& models);
         void SwitchToModelsPageAndSelect(Model* model);
         void SelectBaseObjectInTree(BaseObject* baseObjectToSelect);
         void UnSelectModelInTree(Model* modelToUnSelect);
@@ -636,8 +693,6 @@ class LayoutPanel: public wxPanel
         void PreviewModelFlipH();
         Model *CreateNewModel(const std::string &type) const;
 
-        bool _firstTreeLoadModels = true;
-        bool _firstTreeLoadGroups = true;
         bool m_dragging = false;
         bool _dragUndoTaken = false;
         bool m_creating_bound_rect = false;
@@ -695,6 +750,10 @@ class LayoutPanel: public wxPanel
         // new-API drag is in progress; legacy `MoveHandle3D` path
         // is bypassed in mouse-move/up when this is set.
         std::unique_ptr<handles::DragSession> m_dragSession;
+        // The object m_dragSession moves. Only compared by address: it may be freed.
+        BaseObject* m_dragSessionTarget = nullptr;
+        void StartDragSession(std::unique_ptr<handles::DragSession> session, BaseObject* target);
+        void DropStaleDragSession();
         // Snapping for the drag in progress, handle or body
         LayoutAlign::Snapper _snapper;
         bool _snapToModels = false;
@@ -795,6 +854,18 @@ class LayoutPanel: public wxPanel
         TreeChanColumns modelsTreeCols;
         TreeChanColumns groupsTreeCols;
 
+        struct TreeColumnWidths {
+            // in the order the columns were added
+            int wanted[4] = {}; // for the contents, 0 until measured
+            int given[4] = {};  // the part of it the list has room for, 0 until set
+            int last = 0;       // the last visible column, which the control stretches
+        };
+        TreeColumnWidths modelsTreeWidths;
+        TreeColumnWidths groupsTreeWidths;
+        TreeColumnWidths& TreeWidths(const wxTreeListCtrl* tree) { return tree == TreeListViewGroups ? groupsTreeWidths : modelsTreeWidths; }
+        void MeasureTreeColumns(wxTreeListCtrl* tree);
+        void FitTreeColumns(wxTreeListCtrl* tree);
+
         ModelPreview *modelPreview = nullptr;
         wxImage *background = nullptr;
         wxString backgroundFile = "";
@@ -824,6 +895,7 @@ class LayoutPanel: public wxPanel
 
         void OnSelectionChanged(wxTreeListEvent& event);
         void HandleSelectionChanged();
+        std::string GetSelectionToolTip();
         void OnItemContextMenu(wxTreeListEvent& event);
 
         static const long ID_MNU_REMOVE_MODEL_FROM_GROUP;
@@ -857,9 +929,24 @@ class LayoutPanel: public wxPanel
         void SelectBaseObject3D();
         void ProcessLeftMouseClick3D(wxMouseEvent& event);
         wxTreeListCtrl* CreateTreeListCtrl(long style, wxPanel* panel, long id, const wxString& windowName, const std::string& colOrderKey, const wxString& nameColTitle, TreeChanColumns& cols);
-        int AddModelToTree(wxTreeListCtrl* tree, const TreeChanColumns& cols, Model *model, wxTreeListItem* parent, bool expanded, std::list<wxTreeListItem> &toExpand, int nativeOrder, bool fullName = false);
+        struct ModelRowText {
+            wxString start;
+            wxString end;
+            wxString connection;
+        };
+        ModelRowText GetModelRowText(Model* model) const;
+        void SetModelRowText(wxTreeListCtrl* tree, wxTreeListItem& item, const ModelRowText& text);
+        std::vector<Model*> GetGroupMembers(ModelGroup* grp) const;
+        std::vector<Model*> GetListedGroups() const;
+        std::vector<Model*> GetListedModels(const std::vector<Model*>& models) const;
+        bool CollectModelRows(wxTreeListCtrl* tree, wxTreeListItem parent, const std::vector<Model*>& models, bool fullName, std::vector<std::pair<wxTreeListItem, Model*>>& rows);
+        unsigned int _treeModelsGeneration = 0; // of the models when the lists were filled
+        void AddSubModelRows(wxTreeListCtrl* tree, wxTreeListItem item);
+        wxTreeListItem AddModelToTree(wxTreeListCtrl* tree, Model *model, wxTreeListItem parent, bool expanded, std::list<wxTreeListItem> &toExpand, int nativeOrder, bool fullName = false, wxTreeListItem previous = wxTLI_LAST);
+        void AddGroupsToTree(const std::list<std::string>& expanded, std::list<wxTreeListItem>& toExpand);
+        void AddModelsToTree(const std::vector<Model*>& models, const std::list<std::string>& expanded, std::list<wxTreeListItem>& toExpand);
         bool RefreshGroupTreeNode(ModelGroup* grp);
-        void refreshOneModelList(wxTreeListCtrl* tree, wxDataViewModel* internalModel, const TreeChanColumns& cols);
+        void refreshOneModelList(wxTreeListCtrl* tree, wxDataViewModel* internalModel);
         wxTreeListCtrl* ActiveModelTree() const;
         void RenameModelInTree(Model* model, const std::string& new_name);
         void DisplayAddObjectPopup();
@@ -874,10 +961,25 @@ class LayoutPanel: public wxPanel
         wxSearchCtrl* ModelFilterCtrl = nullptr;
         wxString _filterString;
         wxFilterQuery _filterQuery;
+        FilterDelay _modelFilterDelay{ [this] { ApplyModelFilter(); } };
+        // What a filter disturbs in a tree, to put it back when the filter is cleared.
+        struct TreeFilterState {
+            std::vector<wxString> rowsInView;                // when the filter began
+            std::vector<std::list<std::string>> selection;   // when the filter began
+            std::list<std::string> hiddenExpanded;           // expanded rows the filter took out
+        };
+        TreeFilterState _modelTreeFilterState;
 
         wxSearchCtrl* GroupFilterCtrl = nullptr;
         wxString _groupFilterString;
         wxFilterQuery _groupFilterQuery;
+        FilterDelay _groupFilterDelay{ [this] { ApplyGroupFilter(); } };
+        TreeFilterState _groupTreeFilterState;
+
+        bool _ignoreTreeSelection = false;
+        // Selected rows the filter took out of the tree, selected again when
+        // they return unless something else was selected meanwhile.
+        std::vector<std::list<std::string>> _selectionHiddenByFilter;
 
         static bool MatchesFilter(Model* model, const wxString& filterString, const wxFilterQuery& query);
 

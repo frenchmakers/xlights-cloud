@@ -59,6 +59,9 @@ protected:
     void SetSupportsBulkEdit(bool supportsBulkEdit) { _supportsBulkEdit = supportsBulkEdit; }
     bool SupportsBulkEdit() const { return  _supportsBulkEdit; }
     void BulkEdit();
+#ifdef __WXMSW__
+    bool MSWOnNotify(int idCtrl, WXLPARAM lParam, WXLPARAM* result) override;
+#endif
 };
 
 class BulkEditFontPicker : public wxFontPickerCtrl
@@ -227,6 +230,9 @@ public:
     virtual void OnChoicePopup(wxCommandEvent &event);
     void SetSupportsBulkEdit(bool supportsBulkEdit) { _supportsBulkEdit = supportsBulkEdit; }
     bool SupportsBulkEdit() const { return  _supportsBulkEdit; }
+#ifdef __WXMSW__
+    bool MSWCommand(WXUINT param, WXWORD id) override;
+#endif
 };
 
 class BulkEditComboBox : public wxComboBox

@@ -348,8 +348,8 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 
 // Render mode (desktop SeqSettings `RenderModeChoice`): "Erase" or
 // "Canvas". Stored on the sequence's Nutcracker data layer. "Canvas"
-// preserves prior-frame pixels so layered effects accumulate; "Erase"
-// (default) clears each frame. Changing requires a re-render on save.
+// renders over the frames already in the fseq; "Erase" (default) clears
+// them first. Changing requires a re-render on save.
 - (NSString*)renderMode;
 - (BOOL)setRenderMode:(NSString*)mode;
 
@@ -818,6 +818,23 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // empty to skip the staleness check (not recommended in normal flows).
 - (BOOL)tryLoadFseqFromPath:(NSString*)fseqPath xsqPath:(NSString*)xsqPath
     NS_SWIFT_NAME(tryLoadFseq(fseqPath:xsqPath:));
+// When the sequence is in canvas mode, load the frames its render draws over
+// from `fseqPath`. Call before the first render when tryLoadFseq was not used
+// or failed. Does nothing and returns NO in erase mode.
+- (BOOL)loadCanvasFramesFromPath:(NSString*)fseqPath
+    NS_SWIFT_NAME(loadCanvasFrames(fseqPath:));
+// Call off the main thread before each later `renderAll`, once no earlier one is
+// still running: loads those frames again when a stopped render has drawn on
+// them or they were resized. Uses the fseq from the calls above or the last one
+// written, whatever the sequence is called now; black without one. Does nothing in
+// erase mode, when the last render finished, or while the file is only in iCloud.
+- (void)reloadLostCanvasFrames;
+// YES when writeFseqToPath: refuses, because the sequence is in canvas mode and
+// the frames it draws on are not loaded from its fseq (that failed, or a
+// stopped render replaced or drew on them) or no longer fit.
+- (BOOL)keepsCanvasFseqAtPath:(NSString*)path NS_SWIFT_NAME(keepsCanvasFseq(atPath:));
+/// The fseq with those frames: under the old name after a Save As, until one is written.
+- (NSString*)canvasFramesPath;
 
 // Timing track rename / delete. `renameTiming…` wires through
 // `SequenceElements::RenameTimingTrack` so effect references to
@@ -1406,6 +1423,13 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // model, matching desktop (JsonEffectPanel.cpp:1815-1818). Empty on
 // unresolvable model.
 - (NSArray<NSString*>*)statesForRow:(int)rowIndex atIndex:(int)effectIndex;
+// `statesForRow:` lists the model's state definitions. This lists the states
+// of one of them, with <ALL> first (StateEffect::StateChoices).
+- (NSArray<NSString*>*)stateNamesForRow:(int)rowIndex definition:(NSString*)definition
+    NS_SWIFT_NAME(stateNames(forRow:definition:));
+// `state` when `definition` has it, otherwise <ALL>. An empty state stays empty.
+- (NSString*)state:(NSString*)state forDefinition:(NSString*)definition onRow:(int)rowIndex
+    NS_SWIFT_NAME(state(_:forDefinition:onRow:));
 
 // Gobo slot names of wheel `wheel` (0 or 1) across the moving heads in the
 // row's model or group (MovingHeadEffect::GoboSlotNames), for the Moving
@@ -1432,6 +1456,10 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
     NS_SWIFT_NAME(seedSettings(forEffect:onRow:));
 - (NSArray<NSString*>*)facesForRow:(int)rowIndex atIndex:(int)effectIndex;
 - (NSArray<NSString*>*)modelNodeNamesForRow:(int)rowIndex atIndex:(int)effectIndex;
+// The models, submodels and strands with effects, except the row's own: what
+// a Duplicate effect on the row can copy (DuplicatePanel::SetPanelStatus).
+- (NSArray<NSString*>*)elementNamesWithEffectsForRow:(int)rowIndex
+    NS_SWIFT_NAME(elementNamesWithEffects(forRow:));
 
 // Effect-scoped: RenderableEffect::GetSettingOptions(settingId). Returns
 // {} for most effects; SingleStrand overrides it to return the WLED FX /
@@ -1799,7 +1827,7 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
                names:(NSArray<NSString*>*)names;
 
 // LAY-29: auto-generate node names for a DMX model (mirrors the desktop
-// "Generate Node Names" action). Returns the generated label per node, or
+// "Generate Node Names" action). Returns a valid, unique label per node, or
 // an empty array if the model is unknown or not a DMX model. Does NOT
 // commit — the caller fills the editor so the user can review/edit first.
 - (NSArray<NSString*>*)generateNodeNamesForModel:(NSString*)modelName;
@@ -2113,6 +2141,20 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
         faceInfoForModel:(NSString*)modelName;
 - (NSDictionary<NSString*, NSDictionary<NSString*, NSString*>*>*)
         stateInfoForModel:(NSString*)modelName;
+
+// What the definition editor writes into a new face or state definition and the
+// setting names it offers (core `ModelDefinitions`).
++ (NSDictionary<NSString*, NSString*>*)nodeRangeDefinition;
++ (NSArray<NSString*>*)faceDefinitionKeys;
++ (NSArray<NSString*>*)dimmingDefinitionKeys;
+/// What a new dimming curve starts with: no change to the light.
++ (NSDictionary<NSString*, NSString*>*)newDimmingDefinition NS_SWIFT_NAME(neutralDimmingDefinition());
+// NO for a name the State effect could not select, such as one with a space.
++ (BOOL)isStateName:(NSString*)name NS_SWIFT_NAME(isStateName(_:));
+// `definition` with the state `name` added, still without nodes.
++ (NSDictionary<NSString*, NSString*>*)definition:(NSDictionary<NSString*, NSString*>*)definition
+                                      addingState:(NSString*)name
+    NS_SWIFT_NAME(definition(_:addingState:));
 
 // J-23 — Custom-model grid data accessor / mutator. The editor
 // works on the 3D `_locations` vector directly: each cell holds
@@ -3549,10 +3591,10 @@ typedef NS_ENUM(NSInteger, XLEffectBracketState) {
 //   @"autoLayout"    — NSNumber (BOOL)
 //   @"autoSize"      — NSNumber (BOOL)
 //   @"description"   — NSString
-//   @"caps.openSourceFirmware" — NSNumber (BOOL); when YES, the
-//                      iPad surfaces Upload / Visualize actions
-//                      in the long-press menu. nil-caps
-//                      controllers default to NO.
+//   @"caps.openSourceFirmware" — NSNumber (BOOL); shows Visualize,
+//                      and Upload with either of these two:
+//   @"caps.supportsUpload", @"caps.supportsInputOnlyUpload"
+//                    — NSNumber (BOOL). Without caps all are NO.
 - (NSArray<NSDictionary*>*)controllersListSummary;
 
 // Phase J-31 — full editable detail for a specific controller.

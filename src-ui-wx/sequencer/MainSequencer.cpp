@@ -22,6 +22,7 @@
 #include "MainSequencer.h"
 #include "render/SequenceElements.h"
 #include "render/CommandExecutor.h"
+#include "render/NewEffectPalette.h"
 #include "xLightsMain.h"
 #include "xLightsApp.h"
 #include "media/JukeboxPanel.h"
@@ -167,7 +168,6 @@ public:
         if (!drawingUsingLogicalSize()) {
             h /= GetContentScaleFactor();
         }
-        // On Windows the canvas is in physical pixels: size the text in DIPs.
         h = ToDIP(h);
         if (h > 50) {
             newFontSize = 14;
@@ -362,6 +362,25 @@ MainSequencer::MainSequencer(wxWindow* parent, bool smallWaveform, wxWindowID id
     } else {
         SetLargeWaveform();
     }
+
+    // The same colour as the time display, the ruler and the row headings. Set last and as our own,
+    // so that the controls in here keep theirs.
+    SetOwnBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNFACE));
+    Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
+        event.Skip();
+        SetOwnBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNFACE));
+        Refresh();
+    });
+    // The rows have to follow the new scaling, once the frame has laid itself out for it.
+    Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
+        event.Skip();
+        CallAfter([this]() {
+            if (xLightsFrame* frame = xLightsApp::GetFrame()) {
+                frame->SetGridSpacing(frame->GridSpacing());
+            }
+            timeDisplay->Refresh();
+        });
+    });
 
     _savedTopModel = "";
     mParent = parent;
@@ -672,12 +691,14 @@ bool MainSequencer::HandleSequencerKeyBinding(wxKeyEvent& event)
                     // If the binding has no effect string, get the default settings from the panel
                     // This ensures effects added via keyboard shortcut get proper defaults (like Scale to Buffer)
                     std::string effectSettings = binding->GetEffectString();
+                    std::string panelPalette;
+                    const std::string panelSettings = xLightsApp::GetFrame()->GetEffectTextFromWindows(panelPalette);
+                    const std::string palette = PaletteForNewEffect(effectSettings, panelPalette);
                     if (effectSettings.empty()) {
-                        std::string palette;
-                        effectSettings = xLightsApp::GetFrame()->GetEffectTextFromWindows(palette);
+                        effectSettings = panelSettings;
                     }
 
-                    Effect* ef = PanelEffectGrid->Paste(binding->GetEffectName() + "\t" + effectSettings + _("\t\n"), binding->GetEffectDataVersion());
+                    Effect* ef = PanelEffectGrid->Paste(binding->GetEffectName() + "\t" + effectSettings + "\t" + palette + "\n", binding->GetEffectDataVersion());
                     if (ef != nullptr) {
                         SelectEffect(ef);
                     }
@@ -967,6 +988,12 @@ void MainSequencer::OnCharHook(wxKeyEvent& event)
 
     wxChar uc = event.GetKeyCode();
 
+    // Before the key bindings: Escape is bound to cancelling a render.
+    if (uc == WXK_ESCAPE && PanelEffectGrid->CancelEffectMove()) {
+        event.StopPropagation();
+        return;
+    }
+
     if (mSequenceElements != nullptr && xLightsApp::GetFrame() != nullptr && xLightsApp::GetFrame()->IsACActive())
     {
         if (PanelEffectGrid->HandleACKey(uc, event.ShiftDown()))
@@ -1155,6 +1182,12 @@ void MainSequencer::OnChar(wxKeyEvent& event)
 
     wxChar uc = event.GetUnicodeKey();
 
+    // While the mouse is captured Windows sends no wxEVT_CHAR_HOOK for Escape, only this event.
+    if (uc == WXK_ESCAPE && PanelEffectGrid->CancelEffectMove()) {
+        event.StopPropagation();
+        return;
+    }
+
     if (mSequenceElements != nullptr && xLightsApp::GetFrame() != nullptr && xLightsApp::GetFrame()->IsACActive())
     {
         if (PanelEffectGrid->HandleACKey(uc))
@@ -1278,7 +1311,9 @@ void MainSequencer::TouchPlayControl(const std::string &evt) {
 void MainSequencer::TouchButtonEvent(wxCommandEvent &event) {
     if (mSequenceElements != nullptr) {
         wxString effect = ((wxWindow*)event.GetEventObject())->GetName();
-        Effect* ef = PanelEffectGrid->Paste(effect + "\t\t\n", xlights_version_string);
+        std::string panelPalette;
+        xLightsApp::GetFrame()->GetEffectTextFromWindows(panelPalette);
+        Effect* ef = PanelEffectGrid->Paste(effect + "\t\t" + PaletteForNewEffect("", panelPalette) + "\n", xlights_version_string);
         SelectEffect(ef);
     }
 }
@@ -2194,17 +2229,7 @@ void MainSequencer::SequenceChanged(wxCommandEvent& event)
 
 void MainSequencer::TimelineChanged( wxCommandEvent& event)
 {
-    TimelineChangeArguments *tla = (TimelineChangeArguments*)(event.GetClientData());
-    PanelWaveForm->SetZoomLevel(tla->ZoomLevel);
-    PanelWaveForm->SetStartPixelOffset(tla->StartPixelOffset);
-    UpdateTimeDisplay(tla->CurrentTimeMS, {});
-    PanelTimeLine->Refresh();
-    PanelTimeLine->Update();
-    PanelWaveForm->render();
-    PanelEffectGrid->SetStartPixelOffset(tla->StartPixelOffset);
-    PanelEffectGrid->Draw();
     UpdateEffectGridHorizontalScrollBar();
-    delete tla;
 }
 
 void MainSequencer::UpdateEffectGridHorizontalScrollBar()
@@ -2331,7 +2356,8 @@ void MainSequencer::ScrollToRow(int row)
 {
     if (mSequenceElements == nullptr) return;
 
-    mSequenceElements->SetFirstVisibleModelRow(row);
+    int scroll = mSequenceElements->SetFirstVisibleModelRow(row);
+    PanelEffectGrid->ScrollBy(scroll);
     UpdateEffectGridVerticalScrollBar();
 }
 
@@ -2378,24 +2404,37 @@ namespace
     }
 }
 
-void MainSequencer::EnsureEffectVisible(Effect* eff)
+void MainSequencer::EnsureEffectsVisible(const std::vector<Effect*>& effects)
 {
-    if (eff == nullptr || mSequenceElements == nullptr) return;
+    if (effects.empty() || mSequenceElements == nullptr) return;
 
-    EffectLayer* effectLayer = eff->GetParentEffectLayer();
-    if (effectLayer == nullptr) return;
-
-    Element* owner = effectLayer->GetParentElement();
-    if (ExpandElementToRevealEffectLayer(owner, effectLayer)) {
+    std::set<std::string> expandedModels;
+    for (Effect* e : effects) {
+        EffectLayer* layer = e->GetParentEffectLayer();
+        if (layer == nullptr) continue;
+        Element* owner = layer->GetParentElement();
+        if (ExpandElementToRevealEffectLayer(owner, layer)) {
+            expandedModels.insert(owner->GetModelName());
+        }
+    }
+    if (!expandedModels.empty()) {
         mSequenceElements->PopulateRowInformation();
 
         // Also notify via the normal row-heading-changed path so model-group member
         // insertion / display-elements-panel refresh / grid resize stay consistent
-        // with every other place that toggles Show*/Collapsed state.
+        // with every other place that toggles Show*/Collapsed state. The name only
+        // matters for a group whose members get shown, which nothing here does, so
+        // one event is enough for any number of models.
         wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
-        eventRowHeaderChanged.SetString(owner->GetModelName());
+        if (expandedModels.size() == 1) {
+            eventRowHeaderChanged.SetString(*expandedModels.begin());
+        }
         wxPostEvent(GetParent(), eventRowHeaderChanged);
     }
+
+    Effect* eff = effects.front();
+    EffectLayer* effectLayer = eff->GetParentEffectLayer();
+    if (effectLayer == nullptr) return;
 
     for (int i = 0; i < mSequenceElements->GetRowInformationSize(); ++i) {
         if (mSequenceElements->GetEffectLayer(i) == effectLayer) {
@@ -2433,12 +2472,36 @@ void MainSequencer::ShowSeqFilterPanel(bool show)
         _seqFilterCtrl->SetFocus();
         _seqFilterCtrl->SelectAll();
     } else {
-        _seqFilterCtrl->Hide();
-        _seqFilterCtrl->SetValue("");
-        GetSizer()->Layout();
-        ApplySeqFilter("");
-        PanelEffectGrid->SetFocus();
+        CloseSeqFilterPanel("");
     }
+}
+
+// Shows all rows again, with this model at the top; without one, scrolled back
+// to where the list was before filtering.
+void MainSequencer::CloseSeqFilterPanel(const std::string& scrollToModel)
+{
+    _seqFilterCtrl->Hide();
+    _seqFilterCtrl->ChangeValue("");
+    GetSizer()->Layout();
+    ApplySeqFilter("");
+    if (!scrollToModel.empty()) {
+        const int row = FindFirstModelRow(scrollToModel);
+        if (row >= 0) ScrollToRow(row);
+    }
+    PanelEffectGrid->SetFocus();
+}
+
+int MainSequencer::FindFirstModelRow(const std::string& model) const
+{
+    const int timingRows = mSequenceElements->GetNumberOfTimingRows();
+    int nested = -1; // inside an expanded group, used only if the model has no row of its own
+    for (int i = timingRows; i < mSequenceElements->GetRowInformationSize(); ++i) {
+        const Row_Information_Struct* ri = mSequenceElements->GetRowInformation(i);
+        if (ri->element->GetModelName() != model) continue;
+        if (ri->nestDepth == 0) return i - timingRows;
+        if (nested < 0) nested = i - timingRows;
+    }
+    return nested;
 }
 
 void MainSequencer::ResetSeqFilter()
@@ -2449,6 +2512,7 @@ void MainSequencer::ResetSeqFilter()
         _seqFilterCtrl->Hide();
         GetSizer()->Layout();
     }
+    PanelEffectGrid->ForgetFilteredSelection();
     if (mSequenceElements != nullptr) {
         mSequenceElements->SetModelRowFilter(nullptr);
     }
@@ -2458,18 +2522,36 @@ void MainSequencer::ApplySeqFilter(const wxString& filter)
 {
     if (mSequenceElements == nullptr) return;
 
+    const bool wasFiltered = mSequenceElements->HasModelRowFilter();
     if (filter.IsEmpty()) {
+        if (!wasFiltered) return;
         mSequenceElements->SetModelRowFilter(nullptr);
         spdlog::debug("SeqFilter: cleared");
     } else {
+        if (!wasFiltered) {
+            const int top = mSequenceElements->GetFirstVisibleModelRow();
+            const int topIndex = top + mSequenceElements->GetNumberOfTimingRows();
+            _seqFilterReturnModel.clear();
+            if (topIndex < mSequenceElements->GetRowInformationSize()) {
+                _seqFilterReturnModel = mSequenceElements->GetRowInformation(topIndex)->element->GetModelName();
+                _seqFilterReturnOffset = top - FindFirstModelRow(_seqFilterReturnModel);
+            }
+        }
         wxFilterQuery const query(filter);
         mSequenceElements->SetModelRowFilter([query](const std::string& name) { return query.Matches(name); });
         spdlog::debug("SeqFilter: filter='{}'", filter.ToStdString());
     }
 
-    mSequenceElements->PopulateRowInformation();
-    mSequenceElements->SetFirstVisibleModelRow(0);
-    mSequenceElements->PopulateVisibleRowInformation();
+    PanelEffectGrid->RebuildRows([&] {
+        mSequenceElements->PopulateRowInformation();
+        int top = 0;
+        if (filter.IsEmpty() && !_seqFilterReturnModel.empty()) {
+            const int row = FindFirstModelRow(_seqFilterReturnModel);
+            if (row >= 0) top = row + _seqFilterReturnOffset;
+        }
+        mSequenceElements->SetFirstVisibleModelRow(top);
+        mSequenceElements->PopulateVisibleRowInformation();
+    });
     UpdateEffectGridVerticalScrollBar();
     PanelEffectGrid->ForceRefresh();
     PanelRowHeadings->Refresh();
@@ -2485,7 +2567,11 @@ void MainSequencer::OnSeqFilterText(wxCommandEvent& event)
 
 void MainSequencer::OnSeqFilterEnter(wxCommandEvent& event)
 {
-    ShowSeqFilterPanel(false);
+    std::string firstMatch;
+    if (mSequenceElements != nullptr && mSequenceElements->HasModelRowFilter() && mSequenceElements->GetTotalNumberOfModelRows() > 0) {
+        firstMatch = mSequenceElements->GetRowInformation(mSequenceElements->GetNumberOfTimingRows())->element->GetModelName();
+    }
+    CloseSeqFilterPanel(firstMatch);
 }
 
 void MainSequencer::OnSeqFilterCancel(wxCommandEvent& event)

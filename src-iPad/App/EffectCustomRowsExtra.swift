@@ -110,8 +110,7 @@ struct StateStateSourceRowView: View {
     }
 
     private var stateDropdown: some View {
-        let states = viewModel.dynamicOptions(source: "states",
-                                               propertyId: "State_State")
+        let states = viewModel.stateNamesForSelectedEffect()
         let binding = Binding<String>(
             get: { currentState },
             set: { viewModel.setSettingValue($0, forKey: stateKey,
@@ -431,9 +430,8 @@ struct ShapeFontRowView: View {
 }
 
 /// `Shape_Char` — Unicode code-point spinner for the emoji glyph.
-/// Range 32..917631 matches the JSON definition (all emoji code points
-/// live below 128000 but the upper bound allows the Unicode Plane 17
-/// ideographs that occasionally appear in custom sequences). Stores as
+/// Range 32..1114111 (U+10FFFF) matches the JSON definition: icon fonts
+/// have glyphs in the private planes above the emoji. Stores as
 /// `E_SPINCTRL_Shape_Char`.
 struct ShapeCharRowView: View {
     @Environment(SequencerViewModel.self) var viewModel
@@ -459,7 +457,7 @@ struct ShapeCharRowView: View {
             get: { String(code) },
             set: { s in
                 if let n = Int(s.trimmingCharacters(in: .whitespaces)),
-                   n >= 32, n <= 917631 {
+                   n >= 32, n <= 1114111 {
                     binding.wrappedValue = n
                 }
             }
@@ -481,7 +479,7 @@ struct ShapeCharRowView: View {
                     .keyboardType(.numberPad)
                     .font(.caption2)
                     .frame(maxWidth: 100)
-                Stepper("", value: binding, in: 32...917631)
+                Stepper("", value: binding, in: 32...1114111)
                     .labelsHidden()
             }
         }

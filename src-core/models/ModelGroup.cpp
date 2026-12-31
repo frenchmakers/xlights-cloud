@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <set>
+#include <unordered_set>
 #include <vector>
 
 #include "ModelGroup.h"
@@ -286,6 +287,27 @@ bool ModelGroup::ContainsModel(const Model* m, std::list<const Model*>& visited)
     }
 
     return found;
+}
+
+bool ModelGroup::ContainsAnyModel(const std::unordered_set<const Model*>& wanted) const
+{
+    std::unordered_set<const Model*> visited{ this };
+    std::vector<const ModelGroup*> toSearch{ this };
+    while (!toSearch.empty()) {
+        const ModelGroup* group = toSearch.back();
+        toSearch.pop_back();
+        group->EnsureModelsCurrent();
+        for (const Model* it : group->models) {
+            if (it->GetDisplayAs() != DisplayAsType::ModelGroup) {
+                if (wanted.count(it) != 0) {
+                    return true;
+                }
+            } else if (visited.insert(it).second) {
+                toSearch.push_back(dynamic_cast<const ModelGroup*>(it));
+            }
+        }
+    }
+    return false;
 }
 
 bool ModelGroup::ContainsModelOrSubmodel(const Model* m, std::list<const Model*>& visited) const
@@ -648,6 +670,30 @@ bool ModelGroup::MemberWouldCreateLoop(const std::string& name)
     return m == this || static_cast<ModelGroup*>(m)->ContainsModelGroup(this);
 }
 
+std::vector<Model*> ModelGroup::GetAddableModels(const AddableModels& which)
+{
+    const std::unordered_set<std::string> members(modelNames.begin(), modelNames.end());
+    std::vector<Model*> addable;
+    for (const auto& [name, m] : modelManager) {
+        if (!which.inactive && !m->IsActive()) continue;
+        if (!which.layoutGroup.empty() && m->GetLayoutGroup() != which.layoutGroup) continue;
+
+        // dont allow any group that contains this group to be added as that would create a loop
+        const bool isGroup = m->GetDisplayAs() == DisplayAsType::ModelGroup;
+        if (m != this && members.count(name) == 0 && (!isGroup || (which.groups && !static_cast<ModelGroup*>(m)->ContainsModelGroup(this)))) {
+            addable.push_back(m);
+        }
+        if (which.subModels) {
+            for (Model* sm : m->GetSubModels()) {
+                if (members.count(sm->GetFullName()) == 0) {
+                    addable.push_back(sm);
+                }
+            }
+        }
+    }
+    return addable;
+}
+
 void ModelGroup::SetModels(const std::vector<std::string>& models)
 {
     // Groups that contain each other make every walk over the members recurse
@@ -748,6 +794,45 @@ bool ModelGroup::RebuildBuffers() {
     } else {
         std::vector<NodeBaseClassPtr>().swap(Nodes);
     }
+    return true;
+}
+
+bool ModelGroup::TakeReplacedMembers(const ReplacedMembers& replaced)
+{
+    CacheWriteLock _cacheWrite(cacheLock, cacheWriter, HoldsCacheWrite());
+    if (models.size() != builtModels.size() || changeCount != builtChangeCount) {
+        return false;
+    }
+    unsigned long before = 0;
+    unsigned long now = 0;
+    for (size_t i = 0; i < models.size(); ++i) {
+        const Model* was = builtModels[i];
+        if (was != models[i]) {
+            auto it = replaced.find(was);
+            // One that isn't in `replaced` may have been freed.
+            if (it == replaced.end() || it->second.now != models[i]) {
+                return false;
+            }
+        }
+        before += was->GetChangeCount();
+        now += models[i]->GetChangeCount();
+    }
+    if (before != builtMemberChanges) {
+        return false; // out of date already
+    }
+    for (const auto& n : Nodes) {
+        auto it = replaced.find(n->model);
+        if (it != replaced.end() && (it->second.now == nullptr || !it->second.sameNodes)) {
+            return false;
+        }
+    }
+    for (const auto& n : Nodes) {
+        if (auto it = replaced.find(n->model); it != replaced.end()) {
+            n->model = it->second.now;
+        }
+    }
+    builtModels = models;
+    builtMemberChanges = now;
     return true;
 }
 

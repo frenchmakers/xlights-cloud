@@ -287,8 +287,8 @@ CommandResult CheckNewEffects(const SequenceElements& seq, const EffectLayer* la
 }
 
 // Creates the effect and gives it the state's id. Caller has validated.
-Effect* CreateEffect(EffectLayer* layer, const EffectState& s) {
-    Effect* e = layer->AddEffect(0, s.name, s.settings, s.palette, s.startTimeMS, s.endTimeMS, s.selected, s.isProtected);
+Effect* CreateEffect(EffectLayer* layer, const EffectState& s, bool suppressSort = false) {
+    Effect* e = layer->AddEffect(0, s.name, s.settings, s.palette, s.startTimeMS, s.endTimeMS, s.selected, s.isProtected, suppressSort);
     if (e != nullptr && layer->GetEffectFromUid(s.uid) == nullptr) {
         e->SetUid(s.uid);
     }
@@ -714,6 +714,7 @@ std::unique_ptr<SequenceCommand> ModifyEffectCommand::ApplyImpl(SequenceElements
         return Failed(result, r);
     }
     Effect* e = FindEffect(seq, _target);
+    const unsigned int changeCount = seq.GetChangeCount();
 
     std::optional<std::string> priorName;
     if (_name.has_value() && *_name != e->GetEffectName()) {
@@ -728,6 +729,12 @@ std::unique_ptr<SequenceCommand> ModifyEffectCommand::ApplyImpl(SequenceElements
     KeyChanges palette = EffectiveChanges(e->GetPaletteMap(), _palette);
     SettingsChange priorPalette{ false, PriorValues(e->GetPaletteMap(), palette) };
     e->ApplyPaletteChanges(palette);
+
+    // Lock, description and render-disable don't mark the effect for
+    // rendering, but the sequence still has to be saved.
+    if ((priorName.has_value() || !settings.empty() || !palette.empty()) && seq.GetChangeCount() == changeCount) {
+        seq.IncrementChangeCount(nullptr);
+    }
 
     return Succeeded(result, std::make_unique<ModifyEffectCommand>(_target, std::move(priorName), std::move(priorSettings), std::move(priorPalette)));
 }
@@ -941,8 +948,15 @@ std::unique_ptr<SequenceCommand> ReplaceLayerContentsCommand::ApplyImpl(Sequence
     for (SeqObjectId id : ids) {
         layer->DeleteEffectByUid(id);
     }
+    // Sorting after each of thousands of timing marks takes seconds.
+    const bool inOrder = std::adjacent_find(_effects.begin(), _effects.end(), [](const EffectState& a, const EffectState& b) {
+                             return a.startTimeMS >= b.startTimeMS;
+                         }) == _effects.end();
     for (const auto& s : _effects) {
-        CreateEffect(layer, s);
+        CreateEffect(layer, s, inOrder);
+    }
+    if (inOrder) {
+        layer->NumberEffects();
     }
     return Succeeded(result, std::make_unique<ReplaceLayerContentsCommand>(_layer, std::move(prior)));
 }

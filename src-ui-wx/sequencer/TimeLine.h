@@ -169,6 +169,7 @@ private:
     void triggerPlay();
     void DrawTag(wxDC& dc, int tag, int position, int y_bottom);
     void RaiseSequenceChange() const;
+    void ApplyZoomLevel(int level);
     bool mIsInitialized;
     int mStartTimeMS;
     int mEndTimeMS;
@@ -203,6 +204,7 @@ private:
     bool timeline_initiated_play;
     bool mShowAlternateTimingFormat;
     bool mInFitZoom = false;
+    int mFitZoomWidth = 0; // the width the fit zoom was worked out for
     double mFitTimePerMajorTickMS = 0.0;
 
     void Paint(wxPaintEvent& event);
@@ -256,15 +258,4 @@ private:
     static const long ID_SONG_VIEW_DUPLICATE;
     static const long ID_SONG_VIEW_RENAME;
     static const long ID_SONG_VIEW_DELETE;
-};
-
-class TimelineChangeArguments
-{
-public:
-    TimelineChangeArguments(int zoomLevel, int startPixelOffset, int currentTime);
-    virtual ~TimelineChangeArguments();
-    int ZoomLevel;
-    int StartPixelOffset;
-    int CurrentTimeMS;
-
 };

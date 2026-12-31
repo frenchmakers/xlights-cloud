@@ -28,11 +28,13 @@
 #include "outputs/Controller.h"
 #include "outputs/ControllerEthernet.h"
 #include "collab/CollabLayout.h"
+#include "layout/HousePreviewExportOptionsDialog.h"
 #include "layout/LayoutPanel.h"
 #include "layout/ViewsModelsPanel.h"
 #include "controllers/ControllerCaps.h"
 #include "controllers/FPP.h"
 #include "controllers/Falcon.h"
+#include "utils/CurlManager.h"
 #include "utils/ip_utils.h"
 #include "utils/string_utils.h"
 #include "UtilFunctions.h"
@@ -53,6 +55,8 @@
 #include "setup/DiscoveryAuthDialog.h"
 
 #include <log.h>
+
+#include <cmath>
 
 std::string xLightsFrame::FindSequence(const std::string& seq)
 {
@@ -152,6 +156,7 @@ public:
             wxPostEvent(&_f, eventRowHeaderChanged);
         }
         _f.GetMainSequencer()->PanelEffectGrid->Draw();
+        _f.GetMainSequencer()->PanelTimeLine->Refresh(false); // tags and song structure
         _f.GetMainSequencer()->PanelEffectGrid->sendRenderDirtyEvent();
     }
     bool UndoRedo(bool redo) override {
@@ -185,6 +190,19 @@ public:
         }
         _f.SerializeLayoutFiles(&out.rgbEffects, &out.networks);
         return !out.rgbEffects.empty();
+    }
+    bool SerializeNetworks(std::string& out) override {
+        if (_f.CurrentDir.empty() || LayoutPanel::IsFinalizingModel()) {
+            return false;
+        }
+        _f.SerializeLayoutFiles(nullptr, &out);
+        return true;
+    }
+    bool SerializeModelRecord(const std::string& name, pugi::xml_document& out) override {
+        if (_f.CurrentDir.empty() || LayoutPanel::IsFinalizingModel()) {
+            return false;
+        }
+        return SerializeModelInMemory(_f.AllModels, name, out);
     }
     bool ApplyLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why) override {
         return _f.ApplyAutomationLayout(current, target, why);
@@ -325,7 +343,16 @@ bool xLightsFrame::IsModalDialogOpen() {
 
 // The desktop side of the core saveSequence command (SeqAutomationApp.cpp).
 // `path` is empty (save under the current name) or absolute.
+// Render on Save writes the fseq once its render is done, and only then is it known
+// whether it was: the answer waits for that.
 bool xLightsFrame::AutomationSaveSequence(const std::string& path, std::string& why) {
+    auto waitForFseq = [this]() {
+        while (_savesRendering > 0 && !_renderEngine->IsRenderDone()) {
+            wxMilliSleep(10);
+            wxYield();
+        }
+        return _fseqProblem;
+    };
     if (CurrentSeqXmlFile == nullptr) {
         why = "No sequence open.";
         return false;
@@ -343,6 +370,7 @@ bool xLightsFrame::AutomationSaveSequence(const std::string& path, std::string& 
             why = "Sequence not saved, see the log.";
             return false;
         }
+        why = waitForFseq();
         return true;
     }
     if (xlightsFilename.IsEmpty()) {
@@ -359,6 +387,7 @@ bool xLightsFrame::AutomationSaveSequence(const std::string& path, std::string& 
         why = "Sequence not saved, see the log.";
         return false;
     }
+    why = waitForFseq();
     return true;
 }
 
@@ -380,8 +409,8 @@ bool xLightsFrame::AutomationRenderAll(bool highDefinition, std::string& why) {
         _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::renderAll");
         _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::renderAll");
     }
-    RenderAll();
-    while (mRendering) {
+    const bool started = RenderAll(&why);
+    while (started && mRendering) {
         wxYield();
     }
     if (ld != _lowDefinitionRender) {
@@ -389,7 +418,7 @@ bool xLightsFrame::AutomationRenderAll(bool highDefinition, std::string& why) {
         _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::renderAll");
         _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::renderAll");
     }
-    return true;
+    return started;
 }
 
 bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
@@ -423,10 +452,14 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
     }
     const AutomationCaller caller = AutomationCallerFromParams(params);
     const AutomationApproval approval = AutomationApprovalFromInt(_automationApproval);
-    if (const SeqAutomationCommand* found = FindSeqAutomationCommand(cmd); found != nullptr) {
-        if ((found->edits || found->layout) && caller.kind != AutomationCaller::Kind::InProcess && ModalDialogs().Depth() > 0) {
-            return sendResponse("{\"worked\":false,\"msg\":\"A dialog is open in xLights; close it, or try again when it has closed.\"}", "", 503, true);
+    if (ModalDialogs().Depth() > 0 && AutomationNeedsDialogsClosed(cmd, caller.kind)) {
+        const std::string why = "A dialog is open in xLights; close it, or try again when it has closed.";
+        if (FindSeqAutomationCommand(cmd) != nullptr) {
+            return sendResponse("{\"worked\":false,\"msg\":\"" + why + "\"}", "", 503, true);
         }
+        return sendResponse(why, "msg", 503, false); // like the old-style commands' other refusals
+    }
+    if (FindSeqAutomationCommand(cmd) != nullptr) {
         const bool needsSession = approval != AutomationApproval::Off && caller.kind != AutomationCaller::Kind::InProcess;
         FrameSeqAutomationHost host(*this, caller, needsSession);
         auto r = RunSeqAutomation(host, cmd, AutomationArgs(params));
@@ -571,6 +604,9 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             j["media"] = CurrentSeqXmlFile->GetMediaFile();
             j["len"] = CurrentSeqXmlFile->GetSequenceDurationMS();
             j["framems"] = CurrentSeqXmlFile->GetFrameMS();
+            if (!_fseqLoadProblem.empty()) {
+                j["msg"] = "Opened without its saved render. " + _fseqLoadProblem;
+            }
             return sendResponse(j.dump(), "", 200, true);
         }
     } else if (cmd == "closeSequence") {
@@ -666,7 +702,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         _renderMode = true;
         _saveLowDefinitionRender = _lowDefinitionRender;
         // Cleared here too: a batch that ends before it starts doesn't clear it.
-        _batchRenderOpenFailures.clear();
+        _batchRenderFailures.clear();
         _batchRenderIncomplete.clear();
         OpenRenderAndSaveSequences(files, false);
 
@@ -682,23 +718,23 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         }
         nlohmann::json j;
         nlohmann::json incomplete = nlohmann::json::array();
-        for (const auto& [seq, skipped] : _batchRenderIncomplete) {
-            incomplete.push_back({ { "seq", seq }, { "skippedRows", skipped } });
+        for (const auto& [seq, skipped, problem] : _batchRenderIncomplete) {
+            incomplete.push_back({ { "seq", seq }, { "skippedRows", skipped }, { "problem", problem } });
         }
         j["incomplete"] = incomplete;
         int code = 200;
         std::string msg = "Sequence batch rendered.";
-        if (!_batchRenderOpenFailures.empty()) {
+        if (!_batchRenderFailures.empty()) {
             std::string failed;
-            for (const auto& f : _batchRenderOpenFailures) {
+            for (const auto& f : _batchRenderFailures) {
                 failed += (failed.empty() ? "" : "; ") + f;
             }
             code = 503;
-            msg = std::to_string(_batchRenderOpenFailures.size()) + " of " + std::to_string(files.size()) +
-                  " sequences not rendered, they could not be opened: " + failed;
+            msg = std::to_string(_batchRenderFailures.size()) + " of " + std::to_string(files.size()) +
+                  " sequences not rendered: " + failed;
         }
         if (!_batchRenderIncomplete.empty()) {
-            msg += " Some models may be dark in " + std::to_string(_batchRenderIncomplete.size()) + " of the saved files (see incomplete); render those again.";
+            msg += " Something is missing in " + std::to_string(_batchRenderIncomplete.size()) + " of the saved files (see incomplete).";
         }
         j["msg"] = msg;
         return sendResponse(AutomationJsonText(j), "", code, true);
@@ -820,6 +856,9 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (fpp == nullptr) {
             return sendResponse("Player " + ip + " not found.", "msg", 503, false);
         }
+        if (fpp->fppType == FPP_TYPE::GENIUS || fpp->fppType == FPP_TYPE::POWERDMX) {
+            return sendResponse("Failed to upload. Use FPP Connect to send a sequence to this controller.", "msg", 503, false);
+        }
 
         int fseqversion { 1 };
         FSEQFile::CompressionType cType { FSEQFile::CompressionType::none };
@@ -851,29 +890,39 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             m2 = "";
         }
 
+        std::string uploadProblem;
         FSEQFile* seq = FSEQFile::openFSEQFile(fseq);
         if (seq) {
             // every frame is read in order below to build the upload
             seq->setReadPattern(FSEQFile::ReadPattern::Bulk);
-            fpp->PrepareUploadSequence(seq, fseq, m2, fseqversion, cType, sparse);
+            fpp->ResetUnreachable();
+            const size_t failuresBefore = fpp->faileduploads.size();
+            const size_t messagesBefore = fpp->messages.size();
+            if (fpp->PrepareUploadSequence(seq, fseq, m2, fseqversion, cType, sparse)) {
+                res = false;
+            }
             static const int FRAMES_TO_BUFFER = 50;
             std::vector<std::vector<uint8_t>> frames(FRAMES_TO_BUFFER);
             for (size_t x = 0; x < frames.size(); x++) {
                 frames[x].resize(seq->getMaxChannel() + 1);
             }
 
-            for (size_t frame = 0; frame < seq->getNumFrames(); frame++) {
+            bool damaged = false;
+            // Not when the player already has this sequence: nothing is sent then.
+            const size_t framesToRead = fpp->WillUploadSequence() ? seq->getNumFrames() : 0;
+            for (size_t frame = 0; frame < framesToRead; frame++) {
                 int lastBuffered = 0;
                 size_t startFrame = frame;
                 //Read a bunch of frames so each parallel thread has more info to work with before returning out here
-                while (lastBuffered < FRAMES_TO_BUFFER && frame < seq->getNumFrames()) {
+                while (lastBuffered < FRAMES_TO_BUFFER && frame < framesToRead) {
                     FSEQFile::FrameData* f = seq->getFrame(frame);
                     if (f != nullptr) {
                         if (!f->readFrame(&frames[lastBuffered][0], frames[lastBuffered].size())) {
-                            //spdlog::error("FPPConnect FSEQ file corrupt.");
-                            res = false;
+                            damaged = true;
                         }
                         delete f;
+                    } else {
+                        damaged = true;
                     }
                     lastBuffered++;
                     frame++;
@@ -883,11 +932,15 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                     fpp->AddFrameToUpload(startFrame + x, &frames[x][0]);
                 }
             }
+            if (damaged || seq->readFailed()) {
+                fpp->FailUploadSequence(FPP::DAMAGED_SEQUENCE);
+                res = false;
+            }
             const size_t failuresBeforeFinalize = fpp->faileduploads.size();
             fpp->FinalizeUploadSequence();
 
             if (fpp->faileduploads.size() > failuresBeforeFinalize) {
-                // The sequence file couldn't be written, so there is nothing to send.
+                // The sequence file couldn't be read or written, so there is nothing to send.
                 res = false;
             } else if (fpp->fppType == FPP_TYPE::FALCONV4V5) {
                 // a falcon
@@ -898,11 +951,23 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                 Falcon falcon(fpp->ipAddress, proxy);
 
                 if (falcon.IsConnected()) {
-                    falcon.UploadSequence(fpp->GetTempFile(), fseq, fpp->mode == "remote" ? "" : m2, nullptr);
+                    if (!falcon.UploadSequence(fpp->GetTempFile(), fseq, fpp->mode == "remote" ? "" : m2, nullptr)) {
+                        res = false;
+                    }
                 } else {
                     res = false;
                 }
                 fpp->ClearTempFile();
+            }
+            // The files are only queued so far; one that fails is recorded once it has been sent.
+            while (CurlManager::INSTANCE.processCurls(CurlManager::PUMP_WAIT_MS)) {
+                CurlManager::INSTANCE.yield();
+            }
+            if (fpp->faileduploads.size() > failuresBefore) {
+                res = false;
+            }
+            if (fpp->messages.size() > messagesBefore) {
+                uploadProblem = " " + fpp->messages.back();
             }
             delete seq;
         } else {
@@ -910,7 +975,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         }
 
         if (!res) {
-            return sendResponse("Failed to upload.", "msg", 503, false);
+            return sendResponse("Failed to upload." + uploadProblem, "msg", 503, false);
         }
         return sendResponse("Sequence uploaded.", "msg", 200, false);
     } else if (cmd == "checkSequence") {
@@ -972,35 +1037,41 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (!wxDir::Exists(shw)) {
             return sendResponse("Folder does not exist.", "msg", 503, false);
         }
+        if (readOnlyMode) { // SetDir refuses too, but with a message box
+            return sendResponse("Show folder not changed: xLights is in read-only mode.", "msg", 503, false);
+        }
 
         auto force = ReadBool(params["force"]);
-        if (CurrentSeqXmlFile != nullptr && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
-            if (force) {
-                mSavedChangeCount = _sequenceElements.GetChangeCount();
-            } else {
+        if (!force) {
+            if (CurrentSeqXmlFile != nullptr && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
                 return sendResponse("Sequence has unsaved changes.", "msg", 503, false);
             }
-        }
-
-        if (UnsavedRgbEffectsChanges) {
-            if (force) {
-                UnsavedRgbEffectsChanges = false;
-            } else {
+            if (UnsavedRgbEffectsChanges) {
                 return sendResponse("Layout has unsaved changes.", "msg", 503, false);
             }
-        }
-
-        if (UnsavedNetworkChanges) {
-            if (force) {
-                UnsavedNetworkChanges = false;
-            } else {
+            if (UnsavedNetworkChanges) {
                 return sendResponse("Controller has unsaved changes.", "msg", 503, false);
+            }
+            if (UnsavedPresetChanges) {
+                return sendResponse("Effect presets have unsaved changes.", "msg", 503, false);
             }
         }
 
-        displayElementsPanel->SetSequenceElementsModelsViews(nullptr, nullptr, nullptr);
-        layoutPanel->ClearUndo();
-        SetDir(shw, true);
+        // The steps that can be refused come first: the changes force drops
+        // stay marked as unsaved for as long as this show stays open.
+        bool canSwitch = ObtainAccessToURL(shw, true);
+        if (canSwitch) {
+            _discardChangesOnClose = force;
+            canSwitch = CloseSequence();
+        }
+        if (canSwitch && force) {
+            UnsavedRgbEffectsChanges = false;
+            UnsavedNetworkChanges = false;
+            UnsavedPresetChanges = false;
+        }
+        if (!canSwitch || !SetDir(shw, true)) {
+            return sendResponse("Show folder not changed: the open sequence could not be closed, or xLights can't get at the folder.", "msg", 503, false);
+        }
 
         return sendResponse("Show folder changed to " + shw + ".", "msg", 200, false);
     } else if (cmd == "openController") {
@@ -1333,7 +1404,36 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (!wholeLayout) {
             return reply({ { "msg", error } }, 400);
         }
-        if (ExportVideoPreview(filename, width, height, range->startFrame, range->frameCount, &error, *wholeLayout)) {
+        auto const limitedRange = ReadExportLimitedRange(params["range"], error);
+        if (!limitedRange) {
+            return reply({ { "msg", error } }, 400);
+        }
+        auto const look = ReadVideoShowcaseLook(params, error);
+        if (!look) {
+            return reply({ { "msg", error } }, 400);
+        }
+        auto const lightSize = ReadExportNumber(params["lightSize"], "lightSize", 0.5, 4.0, 1.0, error);
+        if (!lightSize) {
+            return reply({ { "msg", error } }, 400);
+        }
+        auto const brightness = ReadExportNumber(params["backgroundBrightness"], "backgroundBrightness", 0, 100, -1, error);
+        if (!brightness) {
+            return reply({ { "msg", error } }, 400);
+        }
+        if (ModelPreview* preview = GetHousePreviewModelPreview(); *brightness >= 0 && preview != nullptr && (preview->Is3D() || !preview->HasBackgroundImage())) {
+            return reply({ { "msg", "'backgroundBrightness' needs the House Preview in 2D with a background image." } }, 400);
+        }
+        // The same request must give the same video whatever the size of the pane, so the
+        // lights aren't matched to it.
+        HousePreviewExportOptions options;
+        options.width = width;
+        options.height = height;
+        options.limitedRange = *limitedRange;
+        options.look = *look;
+        options.lightScale = *lightSize;
+        options.backgroundBrightness = (int)std::lround(*brightness);
+        options.matchPaneLightSize = false;
+        if (ExportVideoPreview(filename, width, height, range->startFrame, range->frameCount, &error, *wholeLayout, &options)) {
             const int frameMS = (int)_seqData.FrameTime();
             nlohmann::json response = { { "msg", "Export Video Preview." },
                                          { "output", filename },
@@ -2476,7 +2576,10 @@ void xLightsFrame::BeginAutomationRequest()
 void xLightsFrame::EndAutomationRequest()
 {
     if (--_automationRequestsInFlight == 0 && _automationRestartPending) {
-        CallAfter([this]() { StartAutomationListener(); });
+        CallAfter([this]() {
+            StartAutomationListener();
+            ShowAutomationPortProblem();
+        });
     }
 }
 
@@ -2495,12 +2598,14 @@ void xLightsFrame::StartAutomationListener()
         _automationServer = nullptr;
     }
 
-    if (_xFadePort == 0) return;
-    
-    
+    _xFadePortInUse = ::OpenxFadePort(_xFadePort, [this](int xfp) { return OpenAutomationListener(xfp); });
+}
+
+bool xLightsFrame::OpenAutomationListener(int xfp)
+{
     HttpServer *server = new HttpServer();
     HttpContext ctx;
-    ctx.Port = ::GetxFadePort(_xFadePort);
+    ctx.Port = ::GetxFadePort(xfp);
     ctx.LocalOnly = !_automationAllowNetwork;
 
     ctx.RequestHandler = HttpRequestFunction;
@@ -2511,12 +2616,13 @@ void xLightsFrame::StartAutomationListener()
     ctx.ErrorPage404 = HTTP_ERROR_PAGE;
 
     if (!server->Start(ctx)) {
-        spdlog::debug("xLights Automation could not listen on {}", ::GetxFadePort(_xFadePort));
+        spdlog::debug("xLights Automation could not listen on {}", ::GetxFadePort(xfp));
         delete server;
-        return;
+        return false;
     }
-    spdlog::debug("xLights Automation listening on {}", ::GetxFadePort(_xFadePort));
+    spdlog::debug("xLights Automation listening on {}", ::GetxFadePort(xfp));
     _automationServer = server;
+    return true;
 }
 
 std::string xLightsFrame::ProcessxlDoAutomation(const std::string& msg)

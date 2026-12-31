@@ -12,6 +12,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <unordered_map>
 #include <vector>
 
 #include <spdlog/spdlog.h>
@@ -62,11 +63,63 @@ void LogMsg(const std::string& msg) {
     spdlog::debug("CheckSequence: " + msg);
 }
 
-// Helper used only inside SequenceChecker file walks to sort models by start channel.
-bool CompareModelStartChannel(const Model* first, const Model* second) {
-    int firstStart = first->GetNumberFromChannelString(first->ModelStartChannel);
-    int secondStart = second->GetNumberFromChannelString(second->ModelStartChannel);
-    return firstStart < secondStart;
+// Sorts models by start channel. Each start channel is worked out once: it can
+// name another model, which has to be found and walked.
+void SortByStartChannel(std::list<Model*>& models) {
+    std::map<const Model*, int> starts;
+    for (const Model* m : models) {
+        starts[m] = m->GetNumberFromChannelString(m->ModelStartChannel);
+    }
+    models.sort([&starts](const Model* first, const Model* second) {
+        return starts.at(first) < starts.at(second);
+    });
+}
+
+// Two models that follow each other on a pixel port with unused channels in between.
+struct PortGap {
+    Model* first;
+    Model* second;
+    std::string ip;
+    int32_t end;   // the last channel of the first model
+    int32_t start; // the first channel of the second model
+};
+
+std::vector<PortGap> FindPortGaps(const ModelManager& models, const OutputManager& outputs) {
+    std::map<std::string, std::list<Model*>> modelsByPort;
+    for (const auto& it : models) {
+        if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup &&
+            it.second->IsControllerConnectionValid() && it.second->IsPixelProtocol()) {
+            int32_t start = it.second->GetFirstChannel() + 1;
+            int32_t sc;
+            Output* o = outputs.GetOutput(start, sc);
+            if (o != nullptr && o->IsIpOutput() && o->GetIP() != "MULTICAST") {
+                std::string key = fmt::format("{}:{}:{}:{}", o->GetIP(),
+                                              it.second->GetControllerProtocol(),
+                                              it.second->GetControllerPort(),
+                                              it.second->GetSmartRemote());
+                modelsByPort[key].push_back(it.second);
+            }
+        }
+    }
+    std::vector<PortGap> gaps;
+    for (auto& it : modelsByPort) {
+        SortByStartChannel(it.second);
+        Model* previous = nullptr;
+        for (Model* m : it.second) {
+            if (previous != nullptr) {
+                int32_t start = previous->GetNumberFromChannelString(previous->ModelStartChannel);
+                int32_t end = start + previous->GetChanCount() - 1;
+                int32_t next = m->GetNumberFromChannelString(m->ModelStartChannel);
+                if (next > end + 1) {
+                    int32_t sc;
+                    Output* o = outputs.GetOutput(start, sc);
+                    gaps.push_back({ previous, m, o ? o->GetIP() : std::string(), end, next });
+                }
+            }
+            previous = m;
+        }
+    }
+    return gaps;
 }
 
 // Split a string by any of the provided delimiter characters. Mirrors the
@@ -326,6 +379,24 @@ int SequenceChecker::RunControllerChecks(CheckSequenceReport& report) {
         }
 
         // Vendor-specific UDController validation
+        bool const skipGaps = _callbacks && _callbacks->IsCheckOptionDisabled("NonContigChOnPort");
+        // RunModelChecks lists these with the names of the models
+        const std::vector<PortGap> modelGaps = FindPortGaps(_models, _outputs);
+        UDControllerPort::ChannelRanges usedChannels;
+        auto const listedUnderModels = [&](const std::string& line, bool virtualStrings) {
+            int32_t end = 0, start = 0;
+            auto const pos = line.rfind(" channel ");
+            if (pos == std::string::npos || sscanf(line.c_str() + pos, " channel %d to %d.", &end, &start) != 2) return false;
+            return std::any_of(modelGaps.begin(), modelGaps.end(), [&](const PortGap& gap) {
+                if (end == gap.end && start == gap.start) return true;
+                // Between models with several strings, the gap on a port also spans strings on other ports. Without
+                // virtual strings those matter on their own.
+                if (!virtualStrings || end > gap.end || start < gap.start) return false;
+                if (usedChannels.empty()) usedChannels = UDControllerPort::GetUsedChannels(_models);
+                return UDControllerPort::AllChannelsUsed(usedChannels, end + 1, gap.end) &&
+                       UDControllerPort::AllChannelsUsed(usedChannels, gap.start, start - 1);
+            });
+        };
         for (const auto& it : _outputs.GetControllers()) {
             std::string controllerId = fmt::format("{}:{}", it->GetName(), it->GetIP());
             std::string infoMsg = fmt::format("Applying controller rules for {}:{}:{}", it->GetName(), it->GetIP(), it->GetDescription());
@@ -337,21 +408,25 @@ int SequenceChecker::RunControllerChecks(CheckSequenceReport& report) {
             std::string check;
             auto fcr = ControllerCaps::GetControllerConfig(it->GetVendor(), it->GetModel(), it->GetVariant());
             if (fcr != nullptr) {
-                if (!edc.Check(fcr, check)) {
-                    std::istringstream stream(check);
-                    std::string line;
-                    while (std::getline(stream, line)) {
-                        if (line.find("ERR:") != std::string::npos) {
-                            RecordIssue(report, "controllers",
-                                        CheckSequenceReport::ReportIssue(
-                                            CheckSequenceReport::ReportIssue::CRITICAL,
-                                            line, "vendor:" + controllerId));
-                        } else if (line.find("WARN:") != std::string::npos) {
-                            RecordIssue(report, "controllers",
-                                        CheckSequenceReport::ReportIssue(
-                                            CheckSequenceReport::ReportIssue::WARNING,
-                                            line, "vendor:" + controllerId));
+                // Check only returns false for errors, so read the messages either way to include the warnings
+                edc.Check(fcr, check);
+                std::istringstream stream(check);
+                std::string line;
+                while (std::getline(stream, line)) {
+                    if (line.find("ERR:") != std::string::npos) {
+                        RecordIssue(report, "controllers",
+                                    CheckSequenceReport::ReportIssue(
+                                        CheckSequenceReport::ReportIssue::CRITICAL,
+                                        line, "vendor:" + controllerId));
+                    } else if (line.find("WARN:") != std::string::npos) {
+                        if (line.find("WARN: Gap in models") != std::string::npos &&
+                            (skipGaps || listedUnderModels(line, fcr->SupportsVirtualStrings()))) {
+                            continue;
                         }
+                        RecordIssue(report, "controllers",
+                                    CheckSequenceReport::ReportIssue(
+                                        CheckSequenceReport::ReportIssue::WARNING,
+                                        line, "vendor:" + controllerId));
                     }
                 }
             } else {
@@ -651,8 +726,20 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
     }
 
     // Overlapping model channels
+    struct ChannelRange {
+        uint32_t start;
+        uint32_t end;
+    };
+    // Worked out once: finding a model's first and last channel walks its nodes.
+    // A model without nodes has no channels to overlap.
+    std::map<const Model*, ChannelRange> ranges;
+    for (const auto& it : _models) {
+        if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup && it.second->GetNodeCount() > 0) {
+            ranges[it.second] = { it.second->GetFirstChannel() + 1, it.second->GetLastChannel() + 1 };
+        }
+    }
     for (auto it = std::begin(_models); it != std::end(_models); ++it) {
-        if (it->second->GetDisplayAs() != DisplayAsType::ModelGroup) {
+        if (const auto range1 = ranges.find(it->second); range1 != ranges.end()) {
             if (StartsWith(it->second->GetModelStartChannel(), "@") &&
                 it->second->GetDisplayAs() == DisplayAsType::SingleLine &&
                 it->second->GetNumStrings() > 1) {
@@ -661,16 +748,14 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
                 continue;
             }
 
-            auto m1start = it->second->GetFirstChannel() + 1;
-            auto m1end = it->second->GetLastChannel() + 1;
+            const auto [m1start, m1end] = range1->second;
 
             for (auto it2 = std::next(it); it2 != std::end(_models); ++it2) {
-                if (it2->second->GetDisplayAs() != DisplayAsType::ModelGroup &&
-                    it2->second->GetShadowModelFor() != it->first &&
-                    it->second->GetShadowModelFor() != it2->first) {
-                    auto m2start = it2->second->GetFirstChannel() + 1;
-                    auto m2end = it2->second->GetLastChannel() + 1;
-                    if (m2start <= m1end && m2end >= m1start) {
+                if (const auto range2 = ranges.find(it2->second); range2 != ranges.end()) {
+                    const auto [m2start, m2end] = range2->second;
+                    if (m2start <= m1end && m2end >= m1start &&
+                        it2->second->GetShadowModelFor() != it->first &&
+                        it->second->GetShadowModelFor() != it2->first) {
                         std::string msg = fmt::format("    WARN: Probable model overlap '{}' ({}-{}) and '{}' ({}-{}).",
                                                       it->first, m1start, m1end, it2->first, m2start, m2end);
                         RecordIssue(report, "models",
@@ -684,68 +769,16 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
 
     // Non contiguous channels on controller ports
     if (!(_callbacks && _callbacks->IsCheckOptionDisabled("NonContigChOnPort"))) {
-        std::map<std::string, std::list<Model*>*> modelsByPort;
-        for (const auto& it : _models) {
-            if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
-                std::string cc;
-                if (it.second->IsControllerConnectionValid()) {
-                    cc = fmt::format("{}:{}:{}:{}",
-                                     it.second->IsPixelProtocol() ? "pixel" : "serial",
-                                     it.second->GetControllerProtocol(),
-                                     it.second->GetControllerPort(),
-                                     it.second->GetSmartRemote());
-                }
-                if (!cc.empty()) {
-                    int32_t start = it.second->GetFirstChannel() + 1;
-                    int32_t sc;
-                    Output* o = _outputs.GetOutput(start, sc);
-                    if (o != nullptr && o->IsIpOutput() && o->GetIP() != "MULTICAST") {
-                        std::string key = o->GetIP() + cc;
-                        if (modelsByPort.find(key) == modelsByPort.end()) {
-                            modelsByPort[key] = new std::list<Model*>();
-                        }
-                        modelsByPort[key]->push_back(it.second);
-                    }
-                }
-            }
-        }
-        for (auto& it : modelsByPort) {
-            if (it.second->size() > 1 && !Contains(it.first, "serial")) {
-                it.second->sort(CompareModelStartChannel);
-                auto it2 = it.second->begin();
-                auto it3 = it2;
-                ++it3;
-                while (it3 != it.second->end()) {
-                    int32_t m1start = (*it2)->GetNumberFromChannelString((*it2)->ModelStartChannel);
-                    int32_t m1end = m1start + (*it2)->GetChanCount() - 1;
-                    int32_t m2start = (*it3)->GetNumberFromChannelString((*it3)->ModelStartChannel);
-
-                    if (m1end + 1 != m2start && m2start - m1end - 1 > 0) {
-                        int32_t sc;
-                        Output* o = _outputs.GetOutput(m1start, sc);
-                        std::string ip = o ? o->GetIP() : std::string();
-                        std::string msg;
-                        if (m2start - m1end - 1 <= 30) {
-                            msg = fmt::format("    WARN: Model '{}' and Model '{}' are on controller IP '{}' Output Connection '{}' but there is a small gap of {} channels between them. Maybe these are NULL Pixels?",
-                                              (*it2)->GetName(), (*it3)->GetName(), ip,
-                                              (*it2)->GetControllerConnectionString(),
-                                              m2start - m1end - 1);
-                        } else {
-                            msg = fmt::format("    WARN: Model '{}' and Model '{}' are on controller IP '{}' Output Connection '{}' but there is a gap of {} channels between them.",
-                                              (*it2)->GetName(), (*it3)->GetName(), ip,
-                                              (*it2)->GetControllerConnectionString(),
-                                              m2start - m1end - 1);
-                        }
-                        RecordIssue(report, "models",
-                                    CheckSequenceReport::ReportIssue::ForModel(
-                                        CheckSequenceReport::ReportIssue::WARNING, msg, "overlapgap", (*it2)->GetName()));
-                    }
-                    ++it2;
-                    ++it3;
-                }
-            }
-            delete it.second;
-            it.second = nullptr;
+        for (const auto& gap : FindPortGaps(_models, _outputs)) {
+            int32_t const channels = gap.start - gap.end - 1;
+            std::string msg = fmt::format("    WARN: Model '{}' and Model '{}' are on controller IP '{}' Output Connection '{}' but there is a {}gap of {} channels between them.{}",
+                                          gap.first->GetName(), gap.second->GetName(), gap.ip,
+                                          gap.first->GetControllerConnectionString(),
+                                          channels <= 30 ? "small " : "", channels,
+                                          channels <= 30 ? " Maybe these are NULL Pixels?" : "");
+            RecordIssue(report, "models",
+                        CheckSequenceReport::ReportIssue::ForModel(
+                            CheckSequenceReport::ReportIssue::WARNING, msg, "overlapgap", gap.first->GetName()));
         }
     } else {
         RecordIssue(report, "models",
@@ -891,37 +924,63 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
 
     // Model Groups containing duplicate nodes
     if (!(_callbacks && _callbacks->IsCheckOptionDisabled("DupNodeMG"))) {
+        // Kept between groups: a model is often in many of them, and getting
+        // its nodes copies them all.
+        std::unordered_map<const Model*, std::vector<uint32_t>> nodeChannels;
+        // Who used a channel first, in the last group that has it.
+        struct FirstUse {
+            const ModelGroup* group = nullptr;
+            const Model* model = nullptr;
+        };
+        std::unordered_map<uint32_t, FirstUse> usedch;
         for (const auto& it : _models) {
             ModelGroup* mg = dynamic_cast<ModelGroup*>(it.second);
             if (mg != nullptr) {
-                std::map<long, Model*> usedch;
-                std::map<std::string, bool> warned;
+                std::set<std::string> warned;
                 for (const auto& m : mg->Models()) {
-                    std::vector<NodeBaseClassPtr> nodes;
-                    int bufwi;
-                    int bufhi;
-                    m->InitRenderBufferNodes("Default", "2D", "None", nodes, bufwi, bufhi, 0);
-                    for (const auto& n : nodes) {
-                        auto e = usedch.find(n->ActChan);
-                        if (e != end(usedch)) {
-                            if (m->GetFullName() != e->second->GetFullName()) {
-                                std::string warn = mg->Name() + m->Name() + e->second->Name();
-                                if (warned.find(warn) == end(warned)) {
-                                    warned[warn] = true;
-                                    std::string msg = fmt::format("    WARN: Model group '{}' contains model '{}' and model '{}' which contain at least one overlapping node (ch {}). This may not render as expected.",
-                                                                  mg->Name(), m->GetFullName(), e->second->GetFullName(), n->ActChan);
-                                    RecordIssue(report, "models",
-                                                CheckSequenceReport::ReportIssue::ForModel(
-                                                    CheckSequenceReport::ReportIssue::WARNING, msg, "groupoverlap", mg->Name()));
-                                }
-                            }
-                        } else {
-                            usedch[n->ActChan] = m;
+                    auto [channels, added] = nodeChannels.try_emplace(m);
+                    if (added) {
+                        std::vector<NodeBaseClassPtr> nodes;
+                        int bufwi;
+                        int bufhi;
+                        m->InitRenderBufferNodes("Default", "2D", "None", nodes, bufwi, bufhi, 0);
+                        channels->second.reserve(nodes.size());
+                        for (const auto& n : nodes) {
+                            channels->second.push_back(n->ActChan);
+                        }
+                    }
+                    // Models already compared with m, which need no second look
+                    // at their next shared node.
+                    std::set<const Model*> compared{ m };
+                    const Model* lastCompared = m;
+                    for (uint32_t ch : channels->second) {
+                        FirstUse& use = usedch[ch];
+                        if (use.group != mg) {
+                            use = { mg, m };
+                        }
+                        const Model* other = use.model;
+                        if (other == lastCompared) {
+                            continue;
+                        }
+                        lastCompared = other;
+                        if (compared.insert(other).second && m->GetFullName() != other->GetFullName() &&
+                            warned.insert(mg->Name() + m->Name() + other->Name()).second) {
+                            std::string msg = fmt::format("    WARN: Model group '{}' contains model '{}' and model '{}' which contain at least one overlapping node (ch {}). This may not render as expected.",
+                                                          mg->Name(), m->GetFullName(), other->GetFullName(), ch + 1);
+                            RecordIssue(report, "models",
+                                        CheckSequenceReport::ReportIssue::ForModel(
+                                            CheckSequenceReport::ReportIssue::WARNING, msg, "groupoverlap", mg->Name()));
                         }
                     }
                 }
             }
         }
+    } else {
+        RecordIssue(report, "models",
+                    CheckSequenceReport::ReportIssue(
+                        CheckSequenceReport::ReportIssue::INFO,
+                        "Model Groups containing duplicate nodes - CHECK DISABLED",
+                        "checkdisabled"));
     }
 
     // Model Groups with DMX models likely to cause issues. A model that gives
@@ -1090,7 +1149,9 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
                         "checkdisabled"));
     }
 
-    // Missing matrix face images
+    // Missing matrix face images. Models often share the same images, and the
+    // disk may be a slow network drive.
+    std::map<std::string, bool> imageExists;
     for (const auto& it : _models) {
         auto facefiles = it.second->GetFaceFiles(std::list<std::string>(), true, true);
         for (const auto& fit : facefiles) {
@@ -1103,7 +1164,11 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
                                 CheckSequenceReport::ReportIssue::CRITICAL, msg, "faces", it.first));
                 continue;
             }
-            if (!FileExists(ff[1])) {
+            auto [exists, added] = imageExists.try_emplace(ff[1]);
+            if (added) {
+                exists->second = FileExists(ff[1]);
+            }
+            if (!exists->second) {
                 std::string msg = fmt::format("    ERR: Model '{}' face '{}' image missing {}.",
                                               it.second->GetFullName(), ff[0], ff[1]);
                 RecordIssue(report, "models",
@@ -1121,7 +1186,7 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
                 modelssorted.push_back(it.second);
             }
         }
-        modelssorted.sort(CompareModelStartChannel);
+        SortByStartChannel(modelssorted);
 
         int32_t last = 0;
         Model* lastm = nullptr;
@@ -1789,6 +1854,7 @@ int SequenceChecker::RunSequenceChecks(CheckSequenceReport& report) {
         std::list<std::string> viewPoints;
         bool usesShader = false;
         std::list<std::string> allfiles;
+        SequenceMedia::KeepVideoReaderInfo keepVideoInfo(_elements.GetSequenceMedia());
 
         for (const auto& it : _models) {
             allfiles.splice(allfiles.end(), it.second->GetFileReferences());
@@ -1815,10 +1881,9 @@ int SequenceChecker::RunSequenceChecks(CheckSequenceReport& report) {
                                 NodeLayer* nl = se->GetNodeLayer(k);
                                 for (int l = 0; l < nl->GetEffectCount(); l++) {
                                     Effect* ef = nl->GetEffect(l);
-                                    std::string nodeName = fmt::format("{} Strand {}/Node {}",
-                                                                        se->GetFullName(), j + 1, l + 1);
+                                    std::string nodeName = fmt::format("{}/Node {}", se->GetFullName(), k + 1);
                                     CheckEffect(ef, report, nodeName, e->GetName(),
-                                                k, true, videoCacheWarning, disabledEffects,
+                                                -1, true, videoCacheWarning, disabledEffects,
                                                 faces, states, viewPoints, allfiles);
                                     EffectManager& em = _elements.GetEffectManager();
                                     RenderableEffect* eff = em.GetEffect(ef->GetEffectIndex());
@@ -2046,6 +2111,8 @@ int SequenceChecker::RunFileReferenceChecks(CheckSequenceReport& report) {
             showdir = sd3;
     }
 
+    // Effects often share a file, and the show folder may be a slow network drive.
+    std::map<std::string, bool> fileExists;
     for (const auto& it : allfiles) {
         // Test the reference as stored, before resolving: media embedded in the
         // .xsq is keyed under that stored path and has no file to find, so
@@ -2059,7 +2126,11 @@ int SequenceChecker::RunFileReferenceChecks(CheckSequenceReport& report) {
             continue;
         }
         if (StartsWith(ff, _showFolder)) {
-            if (FileExists(ff)) {
+            auto [exists, added] = fileExists.try_emplace(ff);
+            if (added) {
+                exists->second = FileExists(ff);
+            }
+            if (exists->second) {
                 std::string rel = ff.substr(_showFolder.size());
                 auto folders = SplitByAny(rel, "\\/");
                 for (const auto& it2 : folders) {

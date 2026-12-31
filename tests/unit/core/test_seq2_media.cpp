@@ -1,5 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include "media/VideoReader.h"
+#include "media/VideoReaderImpl.h"
 #include "render/SequenceMedia.h"
 #include "support/TempDir.h"
 #include "utils/Base64.h"
@@ -12,11 +14,13 @@
 #include <chrono>
 #include <filesystem>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -368,6 +372,107 @@ TEST_CASE("WebP data goes through the registered loader", "[seq2][media]") {
     CHECK(e->GetPreviewFrame(0) == first);
 }
 
+TEST_CASE("xlImage turns premultiplied color into straight alpha", "[seq2][media]") {
+    xlImage img(256, 256);
+    for (int a = 0; a < 256; ++a) {
+        for (int c = 0; c < 256; ++c) {
+            const uint8_t p = (uint8_t)((c * a + 127) / 255);
+            img.SetRGBA(c, a, p, p, p, (uint8_t)a);
+        }
+    }
+    img.UnpremultiplyAlpha();
+
+    int wrong = 0;
+    for (int a = 0; a < 256; ++a) {
+        const int tolerance = a == 0 || a == 255 ? 0 : 128 / a + 1;
+        for (int c = 0; c < 256; ++c) {
+            const int expected = a == 0 ? 0 : c;
+            const int r = img.GetRed(c, a);
+            if (std::abs(r - expected) > tolerance || img.GetGreen(c, a) != r || img.GetBlue(c, a) != r || img.GetAlpha(c, a) != a) {
+                ++wrong;
+            }
+        }
+    }
+    CHECK(wrong == 0);
+
+    // each channel on its own, and color above alpha doesn't wrap around
+    xlImage px(3, 1);
+    px.SetRGBA(0, 0, 100, 50, 0, 128);
+    px.SetRGBA(1, 0, 200, 10, 20, 100);
+    px.SetRGBA(2, 0, 9, 8, 7, 0);
+    px.UnpremultiplyAlpha();
+    CHECK(px.GetRed(0, 0) == 199);
+    CHECK(px.GetGreen(0, 0) == 100);
+    CHECK(px.GetBlue(0, 0) == 0);
+    CHECK(px.GetRed(1, 0) == 255);
+    CHECK(px.GetGreen(1, 0) == 26);
+    CHECK(px.GetBlue(1, 0) == 51);
+    CHECK(px.GetRed(2, 0) == 9);
+    CHECK(px.GetAlpha(2, 0) == 0);
+
+    xlImage().UnpremultiplyAlpha();
+}
+
+TEST_CASE("xlImage reads WebP data through the registered loader", "[seq2][media]") {
+    struct Restore {
+        ~Restore() { ImageCacheEntry::SetWebPLoader(nullptr); }
+    } restore;
+    const std::string webp = std::string("RIFF\x10\x00\x00\x00WEBPVP8 ", 16) + "payload";
+    const auto* data = reinterpret_cast<const uint8_t*>(webp.data());
+
+    ImageCacheEntry::SetWebPLoader(nullptr);
+    xlImage none;
+    CHECK_FALSE(none.LoadFromMemory(data, webp.size()));
+
+    int calls = 0;
+    bool transparent = false;
+    bool broken = false;
+    ImageCacheEntry::SetWebPLoader([&](const uint8_t*, size_t len, const std::string&) {
+        ++calls;
+        CHECK(len == webp.size());
+        AnimatedImageData d;
+        if (broken) return d;
+        d.width = 3;
+        d.height = 2;
+        for (int i = 0; i < 2; ++i) {
+            d.frames.emplace_back(3, 2);
+            d.frames.back().SetRGBA(0, 0, 10 + i, 20, 30, 255);
+            d.frameTimes.push_back(100);
+        }
+        if (transparent) {
+            d.framesNoBG.emplace_back(3, 2);
+            d.framesNoBG.back().SetRGBA(0, 0, 10, 20, 30, 40);
+        }
+        return d;
+    });
+
+    // the first frame
+    xlImage img;
+    REQUIRE(img.LoadFromMemory(data, webp.size()));
+    CHECK(calls == 1);
+    CHECK(img.GetWidth() == 3);
+    CHECK(img.GetHeight() == 2);
+    CHECK(img.GetRed(0, 0) == 10);
+    CHECK(img.GetAlpha(0, 0) == 255);
+
+    // and with its transparency when the loader keeps that apart
+    transparent = true;
+    TempDir td;
+    REQUIRE(img.LoadFromFile(td.Write("a.webp", webp)));
+    CHECK(img.GetAlpha(0, 0) == 40);
+
+    broken = true;
+    xlImage bad;
+    CHECK_FALSE(bad.LoadFromMemory(data, webp.size()));
+
+    // other formats don't go through it
+    calls = 0;
+    const std::string png = Png(4, 5);
+    REQUIRE(img.LoadFromMemory(reinterpret_cast<const uint8_t*>(png.data()), png.size()));
+    CHECK(img.GetWidth() == 4);
+    CHECK(calls == 0);
+}
+
 TEST_CASE("A single frame animation has no running time", "[seq2][media]") {
     struct Restore {
         ~Restore() { ImageCacheEntry::SetWebPLoader(nullptr); }
@@ -668,6 +773,113 @@ TEST_CASE("Video entries are path only", "[seq2][media]") {
 
     VideoMediaCacheEntry unloaded("x.mp4");
     CHECK_FALSE(unloaded.IsOk());
+}
+
+namespace {
+
+// A 1920 x 1080 video that is read at the size asked for, or its own size for 0 x 0.
+class SizedReader : public VideoReaderImpl {
+public:
+    SizedReader(int w, int h) : _w(w > 0 ? w : 1920), _h(h > 0 ? h : 1080), _pixels((size_t)_w * _h * 4, 255) {
+        _frame.data = _pixels.data();
+        _frame.linesize = _w * 4;
+        _frame.width = _w;
+        _frame.height = _h;
+        _frame.format = VideoPixelFormat::RGBA;
+    }
+    int GetLengthMS() const override { return 100; }
+    void Seek(int, bool) override {}
+    VideoFrame* GetNextFrame(int, int) override { return &_frame; }
+    bool IsValid() const override { return true; }
+    int GetWidth() const override { return _w; }
+    int GetHeight() const override { return _h; }
+    bool AtEnd() const override { return false; }
+    int GetPos() override { return 0; }
+    std::string GetFilename() const override { return "sized"; }
+    int GetPixelChannels() const override { return 4; }
+
+private:
+    int _w, _h;
+    std::vector<uint8_t> _pixels;
+    VideoFrame _frame;
+};
+
+struct SizedReaderScope {
+    int opened = 0;
+    SizedReaderScope() {
+        VideoReader::SetImplFactoryForTests([this](const std::string&, int w, int h) { ++opened; return new SizedReader(w, h); });
+    }
+    ~SizedReaderScope() { VideoReader::SetImplFactoryForTests(nullptr); }
+};
+
+} // namespace
+
+TEST_CASE("A video preview is made again for another size", "[seq2][media]") {
+    TempDir d;
+    FixFileGuard g(d.path.string());
+    SequenceMedia m;
+    auto v = m.GetVideo(d.Write("clip.mp4", "video"));
+    REQUIRE(v);
+    SizedReaderScope reader;
+
+    v->GeneratePreview(16, 16);
+    REQUIRE(v->GetPreviewFrameCount() == 2);
+    CHECK(v->GetPreviewFrame(0)->GetWidth() == 16);
+
+    v->GeneratePreview(40, 40);
+    REQUIRE(v->GetPreviewFrameCount() == 2);
+    CHECK(v->GetPreviewFrame(0)->GetWidth() == 40);
+    CHECK(reader.opened == 2);
+
+    v->GeneratePreview(40, 40);
+    CHECK(reader.opened == 2);
+}
+
+TEST_CASE("The native size of a video does not depend on its preview", "[seq2][media]") {
+    TempDir d;
+    FixFileGuard g(d.path.string());
+    SequenceMedia m;
+    auto v = m.GetVideo(d.Write("clip.mp4", "video"));
+    REQUIRE(v);
+    SizedReaderScope reader;
+
+    v->GeneratePreview(16, 16);
+    CHECK(v->GetNativeSize() == std::pair<int, int>(1920, 1080));
+    const int opened = reader.opened;
+    CHECK(v->GetNativeSize() == std::pair<int, int>(1920, 1080));
+    CHECK(reader.opened == opened);
+    CHECK(m.GetVideo(d.File("absent.mp4"))->GetNativeSize() == std::pair<int, int>(0, 0));
+}
+
+TEST_CASE("What a video reader says about a file is kept only while asked to", "[seq2][media]") {
+    TempDir d;
+    FixFileGuard g(d.path.string());
+    SequenceMedia m;
+    const std::string file = d.Write("clip.mp4", "video");
+    SizedReaderScope reader;
+
+    const auto info = m.GetVideoReaderInfo(file);
+    CHECK(info.lengthMS == 100);
+    CHECK(info.width == 100);
+    CHECK(info.height == 100);
+    CHECK(m.GetVideoReaderInfo(file).lengthMS == 100);
+    CHECK(reader.opened == 2);
+    {
+        SequenceMedia::KeepVideoReaderInfo keep(m);
+        m.GetVideoReaderInfo(file);
+        CHECK(m.GetVideoReaderInfo(file).lengthMS == 100);
+        CHECK(reader.opened == 3);
+        {
+            SequenceMedia::KeepVideoReaderInfo inner(m);
+            m.GetVideoReaderInfo(file);
+        }
+        m.GetVideoReaderInfo(file);
+        CHECK(reader.opened == 3);
+        m.GetVideoReaderInfo(d.Write("other.mp4", "video"));
+        CHECK(reader.opened == 4);
+    }
+    m.GetVideoReaderInfo(file);
+    CHECK(reader.opened == 5);
 }
 
 TEST_CASE("Video and audio entries load from xml by path", "[seq2][media]") {

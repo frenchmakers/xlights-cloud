@@ -17,11 +17,20 @@
 #include <shared_mutex>
 #include <string>
 #include <thread>
+#include <unordered_set>
+#include <unordered_map>
 
 #include "Model.h"
 #include "Color.h"
 
 class ModelManager;
+
+// What took the place of a group's member. `now` is null when a group gets something else from it than before.
+struct ReplacedMember {
+    Model* now = nullptr;
+    bool sameNodes = false; // also for a group that holds copies of its nodes
+};
+using ReplacedMembers = std::unordered_map<const Model*, ReplacedMember>;
 
 class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
 {
@@ -65,10 +74,22 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         // True when adding the named model would make this group (directly or through
         // nested groups) contain itself.
         bool MemberWouldCreateLoop(const std::string& name);
+        // Which models GetAddableModels lists.
+        struct AddableModels {
+            bool groups = true;
+            bool subModels = true;
+            bool inactive = true;
+            std::string layoutGroup; // only the models of this preview, or empty for all of them
+        };
+        // The models that can be added to this group: not its members, nor a group that
+        // would create a loop. By name, with the submodels of a model right after it.
+        std::vector<Model*> GetAddableModels(const AddableModels& which);
         bool DirectlyContainsModel(Model* m) const;
         bool DirectlyContainsModel(std::string const& m) const;
         bool ContainsModel(const Model* m) const;
         bool ContainsModel(const Model* m, std::list<const Model*>& visited) const;
+        // As ContainsModel for any of several models, in one walk.
+        bool ContainsAnyModel(const std::unordered_set<const Model*>& wanted) const;
         bool ContainsModelOrSubmodel(const Model* m) const;
         bool ContainsModelOrSubmodel(const Model* m, std::list<const Model*>& visited) const;
         bool OnlyContainsModel(const std::string& name) const;
@@ -93,6 +114,10 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         // Whether the cloned render nodes (each carrying a raw Model* back to its
         // member) were built from different members than the group now resolves to.
         [[nodiscard]] bool NodesStale() const { return builtModels != models; }
+
+        // Points the group at the replacements when they give it exactly what the old members did, which spares it
+        // a RebuildBuffers. The old members must still be there. False when it has to be rebuilt.
+        bool TakeReplacedMembers(const ReplacedMembers& replaced);
 
         // A group's nodes are a copy of every member's, and most groups are
         // never rendered or shown themselves. RebuildBuffers keeps only what it

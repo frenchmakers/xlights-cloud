@@ -56,7 +56,7 @@ EffectsPanel::EffectsPanel(wxWindow *parent, EffectManager *manager, EffectPanel
     FlexGridSizer1 = new wxFlexGridSizer(1, 1, 0, 0);
     FlexGridSizer1->AddGrowableCol(0);
     FlexGridSizer1->AddGrowableRow(0);
-    EffectChoicebook = new wxChoicebook(this, ID_CHOICEBOOK1, wxDefaultPosition, wxDefaultSize, 0, _T("ID_CHOICEBOOK1"));
+    EffectChoicebook = new EffectBook(this, ID_CHOICEBOOK1, wxDefaultPosition, wxDefaultSize, 0, _T("ID_CHOICEBOOK1"));
     FlexGridSizer1->Add(EffectChoicebook, 1, wxRIGHT|wxEXPAND, 2);
     SetSizer(FlexGridSizer1);
     FlexGridSizer1->SetSizeHints(this);
@@ -98,6 +98,14 @@ EffectsPanel::EffectsPanel(wxWindow *parent, EffectManager *manager, EffectPanel
     FlexGridSizer1->SetSizeHints(this);
 
     SetMinSize(wxSize(50, 50));
+}
+
+void EffectBook::DoSize()
+{
+    Layout();
+    if (wxWindow* page = GetCurrentPage(); page != nullptr) {
+        page->SetSize(GetPageRect());
+    }
 }
 
 EffectsPanel::~EffectsPanel()
@@ -218,7 +226,7 @@ wxWindow* EffectsPanel::GetWindowPanel(wxWindow* w) const {
     return w;
 }
 
-wxString EffectsPanel::GetRandomEffectStringFromWindow(wxWindow *w, const wxString &prefix) {
+wxString EffectsPanel::GetRandomEffectStringFromWindow(wxWindow *w, const wxString &prefix, bool onlyRandom) {
     wxWindowList &ChildList = w->GetChildren();
     wxString s;
 
@@ -233,20 +241,22 @@ wxString EffectsPanel::GetRandomEffectStringFromWindow(wxWindow *w, const wxStri
             if (ChildName.Contains("Spirograph_r")) {
                 // always set little radius, r, to its minimum value
                 s += AttrName + wxString::Format("%d", 0);
-            } else {
+            } else if (!onlyRandom || isRandom(ctrl)) {
                 s += AttrName + wxString::Format("%d", GetRandomSliderValue(ctrl));
             }
 		}
 		else if (ChildName.StartsWith("ID_TEXTCTRL")) {
 
 			wxSlider * slider = (wxSlider*)w->FindWindowByName("IDD_SLIDER_" + ChildName.SubString(12, ChildName.size()));
-			if (slider != nullptr) {
+			if (slider != nullptr && isRandom(slider)) {
 				int i = GetRandomSliderValue(slider);
 				slider->SetValue(i);
 				wxScrollEvent event(wxEVT_SLIDER, slider->GetId());
 				event.SetEventObject(slider);
 				event.SetInt(i);
 				slider->ProcessWindowEvent(event);
+			} else if (onlyRandom) {
+				continue;
 			}
 			wxTextCtrl* ctrl = (wxTextCtrl*)ChildWin;
 			wxString v = ctrl->GetValue();
@@ -254,12 +264,15 @@ wxString EffectsPanel::GetRandomEffectStringFromWindow(wxWindow *w, const wxStri
 			v.Replace(",", "&comma;", true);
 			s += AttrName + v;
 		} else if (ChildName.StartsWith("ID_SPINCTRL")) {
+			if (onlyRandom) {
+				continue;
+			}
 			wxSpinCtrl* ctrl = (wxSpinCtrl*)ChildWin;
 			int v = ctrl->GetValue();
 			s += AttrName + wxString::Format(wxT("%i"), v);
 		} else if (ChildName.StartsWith("ID_CHOICE")) {
             wxChoice* ctrl=(wxChoice*)ChildWin;
-            if (ctrl->GetCount() <= 0) {
+            if (ctrl->GetCount() <= 0 || (onlyRandom && !isRandom(ctrl))) {
                 continue;
             }
             s += AttrName + ctrl->GetString(isRandom(ctrl)? rand()%ctrl->GetCount(): ctrl->GetSelection()); //-DJ
@@ -267,7 +280,7 @@ wxString EffectsPanel::GetRandomEffectStringFromWindow(wxWindow *w, const wxStri
             if(ChildName.Contains("Spirograph_Animate")) {
                 // always animate spirograph
                 s+=AttrName+wxString::Format("%d", 1 );
-            } else {
+            } else if (!onlyRandom || isRandom((wxCheckBox*)ChildWin)) {
                 wxCheckBox* ctrl = (wxCheckBox*)ChildWin;
                 int i = isRandom(ctrl)? (rand()%2): ctrl->GetValue();
                 wxString v = i ? "1" : "0"; //want random? -DJ
@@ -277,7 +290,7 @@ wxString EffectsPanel::GetRandomEffectStringFromWindow(wxWindow *w, const wxStri
             wxNotebook *notebook = (wxNotebook*)ChildWin;
             int i = rand() % notebook->GetPageCount();
             s += AttrName+notebook->GetPageText(i);
-            s += GetRandomEffectStringFromWindow(notebook->GetPage(i), prefix);
+            s += GetRandomEffectStringFromWindow(notebook->GetPage(i), prefix, onlyRandom);
         } else if (ChildName.StartsWith("ID_VALUECURVE")) {
 //            if (rand()%2 == 1) { // choose to do a valuecurve or not
 //                wxWindow *valuveCurveWin = GetWindowPanel(ChildWin);
@@ -291,7 +304,7 @@ wxString EffectsPanel::GetRandomEffectStringFromWindow(wxWindow *w, const wxStri
 
 // assumes effidx does not refer to Text effect
 // modifed for partially random, allow random colors also -DJ
-wxString EffectsPanel::GetRandomEffectString(int effidx)
+wxString EffectsPanel::GetRandomEffectString(int effidx, bool onlyRandom)
 {
     wxString s;
     wxString prefix=",E_";
@@ -299,7 +312,7 @@ wxString EffectsPanel::GetRandomEffectString(int effidx)
     // get effect controls
     wxWindow *window = EffectChoicebook->GetPage(effidx);
     wxWindow *wPanel = GetWindowPanel(window);
-    s += GetRandomEffectStringFromWindow(wPanel, prefix);
+    s += GetRandomEffectStringFromWindow(wPanel, prefix, onlyRandom);
 
     return s;
 }
@@ -420,7 +433,10 @@ void EffectsPanel::SetCollabNotice(const wxString& text)
         // Hand-added outside the wxSmith guards: a row above the choicebook,
         // which stays the sizer's only growable row.
         _collabNotice = new wxStaticText(this, wxID_ANY, wxEmptyString);
-        _collabNotice->SetForegroundColour(wxColour(0xD0, 0x70, 0x00));
+        _collabNotice->Bind(wxEVT_SYS_COLOUR_CHANGED, [text = _collabNotice](wxSysColourChangedEvent& event) {
+            event.Skip();
+            text->SetForegroundColour(NoticeOrange());
+        });
         wxFont f = _collabNotice->GetFont();
         f.MakeBold();
         _collabNotice->SetFont(f);
@@ -434,6 +450,7 @@ void EffectsPanel::SetCollabNotice(const wxString& text)
         sizer->Insert(0, _collabNotice, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, 4);
         sizer->AddGrowableRow(1);
     }
+    _collabNotice->SetForegroundColour(NoticeOrange());
     _collabNotice->SetLabel(text);
     _collabNotice->Show(!text.empty());
     Layout();

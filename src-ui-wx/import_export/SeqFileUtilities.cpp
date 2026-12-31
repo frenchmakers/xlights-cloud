@@ -60,6 +60,7 @@
 #include <wx/filename.h>
 #include "xLightsVersion.h"
 #include "utils/ShowAutosave.h"
+#include "utils/Parallel.h"
 #include "models/DMX/DmxModel.h"
 #include "models/ModelGroup.h"
 #include "sequencer/MainSequencer.h"
@@ -162,13 +163,11 @@ bool xLightsFrame::NewSequence(const std::string& media, uint32_t durationMS, ui
     }
 
     if (wizardactive) {
-        auto* cfg = GetXLightsConfig();
         CurrentSeqXmlFile->SetSequenceDuration(GetDefaultSeqDurationSeconds());
         // Timing becomes the frame interval and is divided by, so a stored 0
         // would be worse than a bad duration.
-        std::string savedTiming = cfg->Read("DefaultSeqTiming", std::string(""));
-        if (!savedTiming.empty() && wxAtoi(savedTiming) > 0) {
-            CurrentSeqXmlFile->SetSequenceTiming(savedTiming);
+        if (const int ms = GetDefaultSeqTimingMS(); ms > 0) {
+            CurrentSeqXmlFile->SetSequenceTiming(std::to_string(ms) + " ms");
         }
     }
 
@@ -228,8 +227,8 @@ bool xLightsFrame::NewSequence(const std::string& media, uint32_t durationMS, ui
     if (_sequenceElements.GetNumberOfTimingElements() > 0) {
         _sequenceElements.GetTimingElement(0)->SetActive(true);
     }
-    MenuItem_File_Save->Enable(true);
     MenuItem_File_SaveAs_Sequence->Enable(true);
+    UpdateSaveCommands();
     MenuItem_File_Close_Sequence->Enable(true);
     MenuItem_File_Export_Video->Enable(true);
     MenuItem_PackageSequence->Enable(true);
@@ -254,6 +253,7 @@ bool xLightsFrame::NewSequence(const std::string& media, uint32_t durationMS, ui
     } else {
         ReinitSeqData(max, CurrentSeqXmlFile->GetSequenceDurationMS() / ms, ms);
     }
+    _framesIncomplete = false; // a new sequence has nothing to render yet
 
     // we can render now the sequence data buffers are initialised
     if (ret_code == NEEDS_RENDER) {
@@ -451,6 +451,12 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
             read_params.skip_frame_data = skipFrameData;
 
             FileConverter::ReadFalconFile(read_params);
+            NoteSavedRender();
+            _fseqLoadProblem = read_params.load_problem;
+            _framesIncomplete = skipFrameData || !_fseqLoadProblem.empty();
+            if (!_fseqLoadProblem.empty()) {
+                ShowProblem(_fseqLoadProblem);
+            }
             if (mf != "") {
                 media_file = mapFileName(wxFileName::FileName(mf));
             }
@@ -470,7 +476,7 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         // load the fseq data file if it exists
         const bool fseq_exists = FileExists(fseq_file);
         if (fseq_exists) {
-            // RenderIseqData clears the whole buffer before the re-render, so the frame
+            // The whole buffer is cleared before the re-render, so the frame
             // data would be discarded. Canvas mode is the exception -- it augments the
             // existing fseq -- but the render mode isn't known until the xml is parsed
             // below, so that case reads the frames there instead.
@@ -516,7 +522,7 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
 
         // Canvas mode renders on top of the existing fseq rather than erasing it
         // (see RenderIseqData), so it needs the frame data the skip above passed over.
-        if (skipFseqData && fseq_exists && CurrentSeqXmlFile->GetRenderMode() == SequenceFile::CANVAS_MODE) {
+        if (skipFseqData && fseq_exists && CurrentSeqXmlFile->IsCanvasMode()) {
             spdlog::debug("Sequence is canvas mode, loading the FSEQ frame data after all.");
             readFseqData(false);
         }
@@ -655,11 +661,13 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         spdlog::debug("Sequence Num Channels: {} or {}", numChan, _seqData.NumChannels());
         spdlog::debug("Sequence Num Frames: {}", (int)(CurrentSeqXmlFile->GetSequenceDurationMS() / ms));
 
-        if ((roundTo4(numChan) != _seqData.NumChannels()) ||
+        if ((roundTo4(numChan) != _seqData.NumChannels()) || (loaded_xml && _seqData.FrameTime() != (unsigned int)ms) ||
             (CurrentSeqXmlFile->GetSequenceDurationMS() / ms) > (long)_seqData.NumFrames()) {
             if (_seqData.NumChannels() > 0) {
                 if (roundTo4(numChan) != _seqData.NumChannels()) {
                     spdlog::warn("Fseq file had {} channels but sequence has {} channels so dumping the fseq data.", _seqData.NumChannels(), numChan);
+                } else if (loaded_xml && _seqData.FrameTime() != (unsigned int)ms) {
+                    spdlog::warn("Fseq file had a frame every {} ms but sequence has one every {} ms so dumping the fseq data.", _seqData.FrameTime(), ms);
                 } else {
                     if ((CurrentSeqXmlFile->GetSequenceDurationMS() / ms) > (long)_seqData.NumFrames()) {
                         spdlog::warn("Fseq file had {} frames but sequence has {} frames so dumping the fseq data.",
@@ -698,7 +706,11 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         }
 
         float elapsedTime = sw.Time() / 1000.0; // msec => sec
-        SetStatusText(wxString::Format(_("'%s' loaded in %4.3f sec."), filename, elapsedTime));
+        if (_fseqLoadProblem.empty()) {
+            SetStatusText(wxString::Format(_("'%s' loaded in %4.3f sec."), filename, elapsedTime));
+        } else {
+            SetStatusTextWarning(wxString::FromUTF8(_fseqLoadProblem));
+        }
         SetTitle(xlights_base_name + xlights_qualifier + " - " + filename);
 
         // Check media compatibility with AVFoundation/AudioToolbox
@@ -918,7 +930,7 @@ seqmedia::VideoConversionResult xLightsFrame::ShowMediaCompatibilityIssues(const
     topSizer->Add(cmdCtrl, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 12);
 
     auto* note = new wxStaticText(&dlg, wxID_ANY,
-        "xLights' model export dialog can also write this format directly via \"Lossless RGB Video, *.mov\".");
+        _("xLights' model export dialog can also write this format directly via \"Video, lossless RGB (.mov)\"."));
     note->Wrap(kWrapWidth);
     topSizer->Add(note, 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
 
@@ -1117,21 +1129,39 @@ bool xLightsFrame::CloseSequence()
     if (unsavedChanges && discardChanges) {
         DiscardSequenceChanges(autosaveToKeep);
     } else if (unsavedChanges && !_renderMode && !_checkSequenceMode) {
-        SaveChangesDialog* dlg = new SaveChangesDialog(this);
-        if (dlg->ShowModal() == wxID_CANCEL) {
+        SaveChangesDialog dlg(this, CurrentSeqXmlFile != nullptr ? ToWXString(CurrentSeqXmlFile->GetFullName()) : wxString());
+        if (dlg.ShowModal() == wxID_CANCEL) {
             return false;
         }
-        if (dlg->GetSaveChanges()) {
+        if (dlg.GetSaveChanges()) {
+            const auto waitForRender = [this]() {
+                while (!_renderEngine->IsRenderDone()) {
+                    wxMilliSleep(10);
+                    wxYield();
+                }
+            };
+            if (mSaveFseqOnSave && !mRenderOnSave) {
+                // The save would skip the FSEQ (or stop waiting for a slow edit), and the frames go with the sequence.
+                SequenceBusyScope busy(this, "Close Sequence");
+                waitForRender();
+            }
             // A refused or cancelled save (the file changed on disk, no name
             // chosen, a write error) keeps the sequence open rather than
             // dropping the changes.
             if (!SaveSequence()) {
                 return false;
             }
-            // must wait for the rendering to complete
-            while (!_renderEngine->IsRenderDone()) {
-                wxMilliSleep(10);
-                wxYield();
+            // must wait for the rendering to complete; Render on Save writes the FSEQ at the end of it
+            waitForRender();
+            if (!_fseqProblem.empty()) {
+                // The FSEQ was not written or lacks something, and closing would drop the frames.
+                // The changes are saved, so closing again goes ahead.
+                spdlog::info("Not closed: {}", _fseqProblem);
+                if (!_fseqProblemShown && !IsNonInteractiveSave()) {
+                    _fseqProblemShown = true;
+                    DisplayWarning("The sequence was saved, but it is still open. " + _fseqProblem + "\n\nClose it again to go on without that.", this);
+                }
+                return false;
             }
         } else {
             DiscardSequenceChanges(autosaveToKeep);
@@ -1151,7 +1181,18 @@ bool xLightsFrame::CloseSequence()
         _renderEngine->ReleaseSetupMemory();
         _renderEngine->ClearSkippedRows();
     }
+    // One that would not stop says nothing about the next sequence.
+    ++_wholeRenders;
+    _wholeRenderPending = false;
     _lastFullRenderIncomplete = false;
+    _fseqLoadProblem.clear();
+    _savedRenderFile.clear();
+    _savedRenderHasOldName = false;
+    _savedRenderIncomplete = false;
+    _savedRenderLacksLayer = false;
+    _wholeRenderUnsaved = false;
+    _bottomLayerProblem.clear();
+    _topLayerProblem.clear();
 
     _renderCache.CleanupCache(&_sequenceElements);
     _renderCache.SetSequence(renderCacheDirectory, "");
@@ -1176,6 +1217,8 @@ bool xLightsFrame::CloseSequence()
     previewPlaying = false;
     playType = 0;
     selectedEffect = nullptr;
+    _selectedEffectTextIncomplete = false;
+    _panelsNeedSaving = false;
     if (CurrentSeqXmlFile) {
         delete CurrentSeqXmlFile;
         CurrentSeqXmlFile = nullptr;
@@ -1190,6 +1233,7 @@ bool xLightsFrame::CloseSequence()
 
     ResetAllPanelDefaultSettings();
     _sequenceElements.Clear();
+    _selectionChangeCount = 0; // the count starts again
     mSavedChangeCount = _sequenceElements.GetChangeCount();
     mLastAutosaveCount = mSavedChangeCount;
 
@@ -1252,32 +1296,55 @@ bool xLightsFrame::SeqLoadXlightsFile(SequenceFile& xml_file, pugi::xml_document
 void xLightsFrame::ClearSequenceData()
 {
     wxASSERT(_seqData.IsValidData());
-    for (size_t i = 0; i < _seqData.NumFrames(); ++i)
-        _seqData[i].Zero();
+    // Zeros stored in a file-backed sequence would all be written to the disk.
+    if (!_seqData.ZeroFileBackedBlocks()) {
+        parallel_for(0, (int)_seqData.NumFrames(), [this](int frame) { _seqData[frame].Zero(); }, 16);
+    }
+    _seqData.MarkChanged();
 }
 
-void xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
+bool xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
 {
     spdlog::debug("xLightsFrame::RenderIseqData bottom_layers {}", bottom_layers);
 
     if (CurrentSeqXmlFile == nullptr) {
-        return;
+        return false;
     }
 
-    DataLayerSet& data_layers = CurrentSeqXmlFile->GetDataLayers();
-    ConvertParameters::ReadMode read_mode;
-    if (bottom_layers && data_layers.GetNumLayers() == 1 &&
-        data_layers.GetDataLayer(0)->GetName() == "Nutcracker") {
-        DataLayer* nut_layer = data_layers.GetDataLayer(0);
-        if (nut_layer->GetDataSource() == SequenceFile::CANVAS_MODE) {
-            // Don't clear, v3 workflow of augmenting the existing fseq file
-            return;
+    auto layerUnderEffects = [this]() {
+        DataLayerSet& layers = CurrentSeqXmlFile->GetDataLayers();
+        const int bottom = layers.GetNumLayers() - 1;
+        return bottom >= 0 && layers.GetDataLayer(bottom)->GetName() != "Nutcracker";
+    };
+    if (bottom_layers && layerUnderEffects()) {
+        // A render still running would write over the layer loaded below.
+        if (!AbortRender()) {
+            spdlog::error("RenderIseqData: could not stop the running render; it may write over the data layers.");
+        }
+        // The wait can handle events.
+        if (CurrentSeqXmlFile == nullptr) {
+            return false;
         }
     }
 
-    if (bottom_layers) {
-        spdlog::debug("xLightsFrame::RenderIseqData clearing sequence data.");
-        ClearSequenceData();
+    std::string& layerProblem = bottom_layers ? _bottomLayerProblem : _topLayerProblem;
+    layerProblem.clear();
+
+    DataLayerSet& data_layers = CurrentSeqXmlFile->GetDataLayers();
+    ConvertParameters::ReadMode read_mode;
+    bool clearInRender = false;
+    if (bottom_layers && CurrentSeqXmlFile->IsCanvasMode()) {
+        // Don't clear, v3 workflow of augmenting the existing fseq file. A layer under
+        // the effects goes over those frames, so its black must not erase them.
+        read_mode = ConvertParameters::READ_MODE_IGNORE_BLACK;
+    } else if (bottom_layers) {
+        // The render clears faster than this can, and off the main thread, but it
+        // would also wipe a layer loaded here first.
+        clearInRender = !layerUnderEffects();
+        if (!clearInRender) {
+            spdlog::debug("xLightsFrame::RenderIseqData clearing sequence data.");
+            ClearSequenceData();
+        }
         read_mode = ConvertParameters::READ_MODE_NORMAL;
     } else {
         read_mode = ConvertParameters::READ_MODE_IGNORE_BLACK;
@@ -1305,6 +1372,17 @@ void xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
                                               data_layer); // provide data layer for channel offsets
 
                 FileConverter::ReadFalconFile(read_params);
+                if (!read_params.load_problem.empty()) {
+                    spdlog::error("Data layer {}: {}", data_layer->GetName(), read_params.load_problem);
+                    layerProblem = "A data layer could not be loaded: " + read_params.load_problem +
+                                   " Restore its file or remove it in the sequence settings, then render again.";
+                    if (IsNonInteractiveSave()) {
+                        ShowProblem(read_params.load_problem);
+                    } else {
+                        // Later: this can run in the callback of a render, and none could finish while a dialog is open there.
+                        CallAfter(&xLightsFrame::ShowProblem, read_params.load_problem);
+                    }
+                }
                 read_mode = ConvertParameters::READ_MODE_IGNORE_BLACK;
                 ++layers_rendered;
             }
@@ -1314,6 +1392,10 @@ void xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
             start_rendering = true;
         }
     }
+    if (layers_rendered > 0) {
+        _seqData.MarkChanged();
+    }
+    return clearInRender;
 }
 
 void xLightsFrame::SetSequenceEnd(int ms)

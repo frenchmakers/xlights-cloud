@@ -41,7 +41,7 @@ static wxPGChoices CUBE_STYLES(wxArrayString(6, CUBE_STYLES_VALUES));
 static const char* STRAND_STYLES_VALUES[] = {
     wxTRANSLATE("Zig Zag"),
     wxTRANSLATE("No Zig Zag"),
-    wxTRANSLATE("Aternate Pixel")
+    "Alternate Pixel"
 };
 static wxPGChoices STRAND_STYLES(wxArrayString(3, STRAND_STYLES_VALUES));
 

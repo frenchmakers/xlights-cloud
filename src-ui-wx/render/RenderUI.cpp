@@ -17,14 +17,17 @@
 #include "../sequencer/RenderCommandEvent.h"
 #include "../sequencer/MainSequencer.h"
 #include "../diagnostics/RenderProgressDialog.h"
+#include "../import_export/FileConverter.h"
 #include "../import_export/SeqExportDialog.h"
 #include "utils/ExternalHooks.h"
+#include "utils/FileUtils.h"
 #include "utils/UtilFunctions.h"
 #include "models/ModelGroup.h"
 #include "render/FSEQFileIO.h"
 
 #include <log.h>
 
+#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -151,11 +154,11 @@ private:
         }
         for (size_t i = have; i < want; ++i) {
             wxStaticText* label = new wxStaticText(_dialog->scrolledWindow, wxID_ANY, slots[i]->name);
-            _dialog->scrolledWindowSizer->Add(label, 1, wxALL | wxEXPAND, 3);
+            _dialog->scrolledWindowSizer->Add(label, 1, wxALL | wxEXPAND, _dialog->FromDIP(3));
             wxGauge* g = new wxGauge(_dialog->scrolledWindow, wxID_ANY, 100);
             g->SetValue(slots[i]->value.load(std::memory_order_relaxed));
-            g->SetMinSize(wxSize(200, -1));
-            _dialog->scrolledWindowSizer->Add(g, 1, wxALL | wxEXPAND, 3);
+            g->SetMinSize(g->FromDIP(wxSize(200, -1)));
+            _dialog->scrolledWindowSizer->Add(g, 1, wxALL | wxEXPAND, _dialog->FromDIP(3));
             _gauges.push_back(g);
         }
         LayoutDialog();
@@ -196,14 +199,15 @@ bool xLightsFrame::AbortRender(int maxTimeMS, int* numThreadsAborted) {
 
     // Yielding runs timers and input while we wait. Inside an edit of the
     // document (a command, an undo replay, an import) that lets a show-file
-    // merge or another edit run in the middle of it, so then just wait: render
-    // jobs never wait on the main thread, so they finish without it.
+    // merge or another edit run in the middle of it, so then just wait: all a
+    // render job can need from the main thread is in RunMainThreadCalls.
     const bool mayYield = !_sequenceElements.IsEditInProgress();
     int maxLoops = maxTimeMS / 10;
     int loops = 0;
     while (!_renderEngine->IsRenderDone() && loops < maxLoops) {
         loops++;
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        RunMainThreadCalls();
         UpdateRenderStatus();
         if (mayYield && !_renderEngine->IsRenderDone() && loops > 25) {
             wxYield();
@@ -297,6 +301,12 @@ void xLightsFrame::OnRenderStatusTimerTrigger(wxTimerEvent& /*event*/)
 
 void xLightsFrame::UpdateRenderStatus()
 {
+    // A callback below can show a dialog, whose event loop runs the timer that calls this.
+    // The batch is still in the list then, and would be finished a second time.
+    wxRecursionGuard guard(_inUpdateRenderStatus);
+    if (guard.IsInside()) {
+        return;
+    }
     if (_renderEngine->GetRenderProgressInfo().empty()) {
         RenderStatusTimer.Stop();
         return;
@@ -377,6 +387,7 @@ void xLightsFrame::UpdateRenderStatus()
             RenderDone();
             // The batch's own flag: the engine's count covers every batch and
             // any Render() resets it (see xLightsShowContext::IsRenderDone).
+            _lastBatchStopped = rpi->IsStopped();
             rpi->callback(rpi->IsIncomplete());
             delete rpi;
             rpi = nullptr;
@@ -422,14 +433,29 @@ void xLightsFrame::LogRenderStatus()
 // RenderGridToSeqData — full re-render (creates WxRenderProgressSink)
 // ---------------------------------------------------------------------------
 
-void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
+void xLightsFrame::RenderGridToSeqData(bool clear, std::function<void(bool)>&& done)
 {
-    std::function<void(bool)> callback = [this, done = std::move(done)](bool aborted) {
-        _lastFullRenderIncomplete = aborted;
+    std::function<void(bool)> callback = [this, render = ++_wholeRenders, layoutEdits = _seqData.LayoutEdits(), done = std::move(done)](bool aborted) {
+        // A render that finished before the next one started says nothing about the frames of that one.
+        if (render == _wholeRenders) {
+            _wholeRenderPending = false;
+            _lastFullRenderIncomplete = aborted;
+            if (!aborted) _seqData.RenderedLayoutEdits(layoutEdits);
+            _framesIncomplete = aborted && _lastBatchStopped;
+            if (!_framesIncomplete) {
+                _fseqLoadProblem.clear();
+                _wholeRenderUnsaved = true;
+            }
+        }
         done(aborted);
     };
+    _framesIncomplete = true;
+    _wholeRenderPending = true;
     _renderEngine->BuildRenderTree(_sequenceElements, modelsChangeCount);
     if (_renderEngine->GetRenderTree().data.empty()) {
+        if (clear) {
+            ClearSequenceData();
+        }
         callback(false);
         return;
     }
@@ -438,11 +464,17 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
 
     const int numRows = _sequenceElements.GetElementCount();
     if (numRows == 0) {
+        if (clear) {
+            ClearSequenceData();
+        }
         callback(false);
         return;
     }
     std::list<Model*> models = _renderEngine->GetRenderTree().GetModels();
     for (auto it : _renderEngine->GetRenderProgressInfo()) {
+        if (it->completed.load()) {
+            continue; // keeps its result
+        }
         // A batch whose setup is still queued owns no jobs yet; the flag is
         // how the cancel reaches it.
         it->abortRequested.store(true);
@@ -459,7 +491,7 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
 #ifdef DOTIMING
     auto sw = std::chrono::steady_clock::now();
     _renderEngine->Render(_sequenceElements, _seqData, models, restricts, 0, _seqData.NumFrames() - 1,
-           std::make_unique<WxRenderProgressSink>(this), false,
+           std::make_unique<WxRenderProgressSink>(this), clear,
            [this, models, restricts, sw, callback](bool) {
                printf("%s  Render 1:  %lld ms\n", xlightsFilename.c_str(),
                       std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - sw).count());
@@ -481,8 +513,183 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
            });
 #else
     _renderEngine->Render(_sequenceElements, _seqData, models, restricts, 0, _seqData.NumFrames() - 1,
-           std::make_unique<WxRenderProgressSink>(this), false, std::move(callback));
+           std::make_unique<WxRenderProgressSink>(this), clear, std::move(callback));
 #endif
+}
+
+// ---------------------------------------------------------------------------
+// Free disk space — very large sequences are rendered into temporary files
+// ---------------------------------------------------------------------------
+
+std::string xLightsFrame::StorageProblemText(const SequenceData::Storage& storage)
+{
+    return "Not enough free disk space to render. " + storage.Text() + " Free up space, then render again.";
+}
+
+bool xLightsFrame::IsCanvasMode() const
+{
+    return CurrentSeqXmlFile != nullptr && CurrentSeqXmlFile->IsCanvasMode();
+}
+
+bool xLightsFrame::KeepSavedRender() const
+{
+    const bool losesLayer = !_savedRenderLacksLayer && !DataLayerProblem().empty();
+    if ((!_framesIncomplete && !losesLayer) || _savedRenderIncomplete || _savedRenderFile.empty()) {
+        return false;
+    }
+    // xlightsFilename follows the FSEQ folder in Preferences.
+    return FileUtils::FileExistsNoDownload(_savedRenderFile.utf8_string()) ||
+           (!_savedRenderHasOldName && FileUtils::FileExistsNoDownload(xlightsFilename.utf8_string()));
+}
+
+bool xLightsFrame::WriteSavedRender()
+{
+    if (_framesIncomplete && IsCanvasMode()) {
+        // The next render would draw on it.
+        _fseqProblem = "The sequence is not fully rendered, so no FSEQ file was written. Render All, then save again.";
+        spdlog::warn("{}: {}", xlightsFilename.utf8_string(), _fseqProblem);
+        return false;
+    }
+    // Collected instead of shown: this can run in the callback of a render, and nothing that
+    // waits for renders could finish while a dialog is open there.
+    std::string error;
+    ConversionScope scope(this, &error);
+    if (!WriteFalconPiFile(xlightsFilename)) {
+        _fseqProblem = error.empty() ? "The FSEQ file could not be written." : error;
+        if (!IsNonInteractiveSave()) {
+            _fseqProblemShown = true;
+            CallAfter(&xLightsFrame::ShowProblem, _fseqProblem);
+        }
+        return false;
+    }
+    NoteSavedRender();
+    _fseqLoadProblem.clear();
+    if (_framesIncomplete) {
+        _savedRenderIncomplete = true;
+        _fseqProblem = "The sequence is not fully rendered, so parts of the FSEQ file are dark or out of date. Render All, then save again.";
+        spdlog::warn("{}: {}", xlightsFilename.utf8_string(), _fseqProblem);
+    } else if (const std::string problem = DataLayerProblem(); !problem.empty()) {
+        _savedRenderLacksLayer = true;
+        _fseqProblem = "The FSEQ file is incomplete. " + problem;
+        spdlog::warn("{}: {}", xlightsFilename.utf8_string(), _fseqProblem);
+    }
+    return true;
+}
+
+void xLightsFrame::RunMainThreadCalls()
+{
+    std::vector<std::function<void()>> calls;
+    {
+        std::lock_guard<std::mutex> lock(_mainThreadCallsLock);
+        calls.swap(_mainThreadCalls);
+    }
+    for (const auto& call : calls) {
+        call();
+    }
+}
+
+bool xLightsFrame::WaitForRenderedEdits(int maxTimeMS)
+{
+    // Only waits: finishing the batches is left to UpdateRenderStatus, which may be calling this.
+    const auto running = [this]() {
+        const auto& batches = _renderEngine->GetRenderProgressInfo();
+        return std::any_of(batches.begin(), batches.end(), [](const RenderProgressInfo* rpi) { return !rpi->completed.load(); });
+    };
+    if (running()) {
+        SetStatusText(_("Waiting for the last edits to render."));
+        StatusText->Update(); // nothing is drawn while this waits
+    }
+    for (int waited = 0; running(); waited += 10) {
+        _renderEngine->CheckForStalledRender();
+        RunMainThreadCalls();
+        if (waited >= maxTimeMS) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return true;
+}
+
+std::string xLightsFrame::ReloadCanvas()
+{
+    const wxString file = FileExists(_savedRenderFile) ? _savedRenderFile : xlightsFilename;
+    const std::string name = wxFileName(file).GetFullName().utf8_string();
+    std::unique_ptr<FSEQFile> header(FSEQFile::openFSEQFile(file.utf8_string()));
+    if (header != nullptr && header->getStepTime() != (int)_seqData.FrameTime()) {
+        return fmt::format("This canvas mode sequence draws on {}, which has a frame every {} ms while the sequence has one every {} ms. "
+                           "Set the sequence timing back to {} ms, or delete the file to start from black.",
+                           name, header->getStepTime(), _seqData.FrameTime(), header->getStepTime());
+    }
+    header.reset();
+    spdlog::info("Canvas mode: loading {} again before the render.", file.utf8_string());
+    ClearSequenceData();
+    ConvertParameters params(file, _seqData, &_outputManager, ConvertParameters::READ_MODE_NORMAL, this, nullptr, nullptr);
+    FileConverter::ReadFalconFile(params);
+    if (params.load_problem.empty()) {
+        return std::string();
+    }
+    return params.load_problem + " This canvas mode sequence draws on that file, so it was not rendered. Restore the file, or delete it to start from black.";
+}
+
+std::string xLightsFrame::RenderProblem()
+{
+    const auto storage = _seqData.StorageToWrite(0, INT_MAX, true);
+    if (!storage.Enough()) {
+        return StorageProblemText(storage);
+    }
+    if (IsCanvasMode() && _framesIncomplete && !AbortRender()) {
+        return "The last render is still stopping. Try again in a moment.";
+    }
+    if (CurrentSeqXmlFile == nullptr) {
+        return "The sequence was closed."; // the wait can handle events
+    }
+    if (IsCanvasMode() && _framesIncomplete) {
+        const bool saved = KeepSavedRender();
+        if (_wholeRenderUnsaved) {
+            _wholeRenderUnsaved = false; // said once
+            return fmt::format("The last complete render was not saved, and its frames have changed since. This canvas mode sequence will start from {} again, "
+                               "so anything only that render drew is lost. Put back any effects you replaced since then, or try again to go on without them.",
+                               saved ? "the saved FSEQ file" : "black");
+        }
+        if (saved) {
+            // Effects over black would be saved over the only copy of what is under them.
+            if (const std::string problem = ReloadCanvas(); !problem.empty()) {
+                return problem;
+            }
+        } else {
+            ClearSequenceData();
+        }
+        _framesIncomplete = false;
+        _fseqLoadProblem.clear();
+    }
+    return std::string();
+}
+
+void xLightsFrame::ShowProblem(const std::string& problem)
+{
+    if (IsNonInteractiveSave()) {
+        SetStatusTextWarning(wxString::FromUTF8(problem));
+    } else {
+        DisplayError(problem, this);
+    }
+}
+
+std::string xLightsFrame::FramesProblem() const
+{
+    if (!_framesIncomplete) {
+        return "";
+    }
+    if (_wholeRenderPending) {
+        return "The sequence is still rendering. Try again when it is done.";
+    }
+    return std::string("The sequence is not fully rendered") +
+           (_fseqLoadProblem.empty() ? "" : ", and its saved FSEQ file could not be loaded") + ". Render All first.";
+}
+
+std::string xLightsFrame::FramesOrLayerProblem() const
+{
+    const std::string problem = FramesProblem();
+    return problem.empty() ? DataLayerProblem() : problem;
 }
 
 // ---------------------------------------------------------------------------
@@ -513,6 +720,10 @@ void xLightsFrame::RenderTimeSlice(int startms, int endms)
     if (endframe >= (int)_seqData.NumFrames()) endframe = _seqData.NumFrames() - 1;
     if (endframe < startframe) return;
 
+    if (!_renderEngine->HasStorageFor(_sequenceElements, _seqData, models, nullptr, startframe, endframe)) {
+        return;
+    }
+
     EnableSequenceControls(false);
     mRendering = true;
     ProgressBar->Show();
@@ -523,7 +734,7 @@ void xLightsFrame::RenderTimeSlice(int startms, int endms)
     _appProgress->Reset();
 
     auto sw = std::chrono::steady_clock::now();
-    // Never clear: like Render All, the effects render over the data layers
+    // Never clear: the effects render over the data layers
     // RenderIseqData loaded, and rows without effects aren't re-rendered, so a
     // clear would leave the data-layer channels in this slice black.
     _renderEngine->Render(_sequenceElements, _seqData, models, restricts, startframe, endframe,
@@ -538,11 +749,13 @@ void xLightsFrame::RenderTimeSlice(int startms, int endms)
                std::string displayBuff = fmt::format("Rendered in {:7.3f} seconds", elapsedTime);
                CallAfter(&xLightsFrame::SetStatusText, wxString(displayBuff), 0);
                mRendering = false;
-               EnableSequenceControls(true);
-               ProgressBar->Hide();
-               _appProgress->SetValue(0);
-               _appProgress->Reset();
-               GaugeSizer->Layout();
+               EnableControlsAfterRender();
+               if (!_wholeRenderPending) {
+                   ProgressBar->Hide();
+                   _appProgress->SetValue(0);
+                   _appProgress->Reset();
+                   GaugeSizer->Layout();
+               }
            });
 }
 
@@ -557,25 +770,18 @@ bool xLightsFrame::DoExportModel(unsigned int startFrame, unsigned int endFrame,
     if (error != nullptr) {
         error->clear();
     }
-    // The writers report through ConversionError; with `error` (automation)
-    // it collects the message instead of showing a box nobody may close.
-    struct ConversionScope {
-        xLightsFrame* frame;
-        std::string* prevSink;
-        bool prevFailed;
-        ConversionScope(xLightsFrame* f, std::string* sink) : frame(f), prevSink(f->_conversionErrorSink), prevFailed(f->_conversionFailed) {
-            frame->_conversionErrorSink = sink;
-            frame->_conversionFailed = false;
-        }
-        ~ConversionScope() {
-            frame->_conversionErrorSink = prevSink;
-            frame->_conversionFailed = prevFailed;
-        }
-    } scope(this, error);
+    // With `error` (automation) it collects the message instead of showing a box nobody may close.
+    ConversionScope scope(this, error);
     auto fail = [this](const std::string& msg) {
         ConversionError(msg);
         return false;
     };
+
+    if (!doRender) {
+        if (const std::string problem = FramesProblem(); !problem.empty()) {
+            return fail("Not exported. " + problem);
+        }
+    }
 
     if (endFrame == 0)
         endFrame = _seqData.NumFrames();
@@ -611,9 +817,15 @@ bool xLightsFrame::DoExportModel(unsigned int startFrame, unsigned int endFrame,
     wxYield();
 
     if (doRender) {
-        RenderAll();
+        std::string problem;
+        if (!RenderAll(&problem)) {
+            return fail("Not exported. " + problem);
+        }
         while (mRendering) {
             wxYield();
+        }
+        if (_framesIncomplete) {
+            return fail("Not exported. The render was stopped before it finished.");
         }
     }
     if (format.substr(0, 3) == "xLi") {

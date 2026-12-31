@@ -189,8 +189,6 @@ bool xLightsFrame::SwitchToShowFolder(const wxString& dir, bool permanent)
     if (!CloseSequence()) {
         return false;
     }
-    displayElementsPanel->SetSequenceElementsModelsViews(nullptr, nullptr, nullptr);
-    layoutPanel->ClearUndo();
     return SetDir(nd, permanent);
 }
 
@@ -502,6 +500,11 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
 
     ObtainAccessToURL(ToStdString(nd), true);
 
+    // Not before here: a refusal above leaves the current show open.
+    // LoadEffectsFile sets the panel up again.
+    displayElementsPanel->SetSequenceElementsModelsViews(nullptr, nullptr, nullptr);
+    layoutPanel->ClearUndo();
+
     // update UI
     CheckBoxLightOutput->SetValue(false);
     EnableSleepModes();
@@ -654,6 +657,7 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
 
     mainSequencer->keyBindings.SetAdditionalSaveLocation(otherKbf);
     mainSequencer->keyBindings.Load(preferredKbf);
+    UpdateFindCommandLabel();
 
     // Merge controllers from base show folder before loading effects file
     // (model/view object XML merging now happens inside LoadEffectsFile before LoadModels)
@@ -720,6 +724,7 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
     EnableSequenceControls(true);
 
     Notebook1->ChangeSelection(LAYOUTTAB);
+    UpdateSaveCommands(); // ChangeSelection sends no page changed event
     SetStatusText("");
     FileNameText->SetLabel(nd);
 
@@ -799,8 +804,6 @@ bool xLightsFrame::PromptForShowDirectory(bool permanent, const std::string &def
         }
 
         if (dirOK) {
-            displayElementsPanel->SetSequenceElementsModelsViews(nullptr, nullptr, nullptr);
-            layoutPanel->ClearUndo();
             return SetDir(newdir, permanent);
         }
     }
@@ -1041,19 +1044,22 @@ void xLightsFrame::SetDirtyWorkReason(uint32_t work, xlUnsavedFlag& flag) {
 }
 
 void xLightsFrame::UpdateLayoutSave() {
-    if (UnsavedRgbEffectsChanges || UnsavedNetworkChanges || UnsavedPresetChanges) {
+    if (HasUnsavedLayoutChanges()) {
 #ifdef __WXOSX__
         SetButtonBackground(layoutPanel->ButtonSavePreview, wxColour(255, 0, 0), 2);
 #else
         layoutPanel->ButtonSavePreview->SetBackgroundColour(wxColour(255, 108, 108));
+        layoutPanel->ButtonSavePreview->SetForegroundColour(*wxBLACK);
 #endif
     } else {
 #ifdef __WXOSX__
         SetButtonBackground(layoutPanel->ButtonSavePreview, wxTransparentColour, 2);
 #else
-        layoutPanel->ButtonSavePreview->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNFACE));
+        layoutPanel->ButtonSavePreview->SetBackgroundColour(wxNullColour);
+        layoutPanel->ButtonSavePreview->SetForegroundColour(wxNullColour);
 #endif
     }
+    UpdateUnsavedMarks();
 }
 
 void xLightsFrame::SetSyncUniverse(int syncUniverse) {
@@ -1276,9 +1282,12 @@ void xLightsFrame::DoWork(uint32_t work, const std::string& type, BaseObject* m,
         OutputModelManager::WORK_RELOAD_PROPERTYGRID |
         OutputModelManager::WORK_SAVE_NETWORKS
     );
+    bool modelListsOutdated = false;
     if (work & OutputModelManager::WORK_RELOAD_ALLMODELS) {
         logger_work->debug("    WORK_RELOAD_ALLMODELS.");
-        UpdateModelsList();
+        // WORK_RELOAD_MODELLIST fills the lists on the layout tab again below, with the final channel numbers
+        modelListsOutdated = (work & OutputModelManager::WORK_RELOAD_MODELLIST) && !layoutPanel->IsNewModel(nullptr);
+        UpdateModelsList(!modelListsOutdated);
         //layoutPanel->RefreshLayout();
     }
     work = _outputModelManager.ClearWork(type, work,
@@ -1361,7 +1370,7 @@ void xLightsFrame::DoWork(uint32_t work, const std::string& type, BaseObject* m,
     if (work & OutputModelManager::WORK_RELOAD_MODELLIST) {
 
         // if we are drawing a new model
-        if (layoutPanel->IsNewModel(nullptr)) {
+        if (!modelListsOutdated && layoutPanel->IsNewModel(nullptr)) {
             logger_work->debug("    WORK_RELOAD_MODELLIST - model being added.");
             // reload the models list on the layout panel
             layoutPanel->refreshModelList();
@@ -1369,7 +1378,9 @@ void xLightsFrame::DoWork(uint32_t work, const std::string& type, BaseObject* m,
         else {
             logger_work->debug("    WORK_RELOAD_MODELLIST - model NOT being added.");
             // need to reload the modelPreview model lists or bad things will happen
-            layoutPanel->ReloadModelList();
+            if (modelListsOutdated || !layoutPanel->UpdateModelRows(selectedModel)) {
+                layoutPanel->ReloadModelList();
+            }
         }
     }
     work = _outputModelManager.ClearWork(type, work,
@@ -1505,51 +1516,19 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
 
     SetStatusText(_("Processing discovered controllers..."));
     spdlog::debug("[Discovery] Processing discovered controllers...");
-    struct FPPDiscInfo {
-        std::string hostname;
-        std::string ip;
-        std::string uuid;
-        int ipsPerUUID;
-        bool isUniqueHostname;
-        bool isPingable;
+    discovery.MergeDeviceAddresses();
 
-        bool operator<(const FPPDiscInfo& other) const {
-            return std::tie(hostname, ip, uuid) < std::tie(other.hostname, other.ip, other.uuid);
-        }
-    };
-    std::vector<FPPDiscInfo> fppDiscInfo;
-
-    for (const auto& it : discovery.GetResults()) {
-        if (!it->ip.empty() && it->controller != nullptr) {
-            fppDiscInfo.push_back({it->hostname, it->ip, it->uuid, 0, true, true});
-        }
-    }
-
-    std::map<std::string, int> ipsPerUUID;
     std::map<std::string, std::set<std::string>> uniqueHostnames;
-    for (const auto& info : fppDiscInfo) {
-        if (!info.uuid.empty()) {
-            ipsPerUUID[info.uuid]++;
-        }
-        if (!info.hostname.empty()) {
-            uniqueHostnames[info.hostname].insert(info.uuid);
+    for (const auto& it : discovery.GetResults()) {
+        if (!it->ip.empty() && it->controller != nullptr && !it->hostname.empty()) {
+            uniqueHostnames[it->hostname].insert(it->uuid);
         }
     }
 
     std::string dupHostnames;
-    std::map<std::string, bool> isPingable;
-    for (auto& it : fppDiscInfo) {
-        it.ipsPerUUID = ipsPerUUID[it.uuid];
-        if (it.ipsPerUUID > 1) {
-            auto res = IPOutput::Ping(it.ip, "");
-            it.isPingable = (res == Output::PINGSTATE::PING_OK);
-        }
-        isPingable[it.ip] = it.isPingable;
-        it.isUniqueHostname = (uniqueHostnames[it.hostname].size() == 1);
-        if (uniqueHostnames[it.hostname].size() > 1) {
-            if (dupHostnames.find(it.hostname) == std::string::npos) {
-                dupHostnames += it.hostname + ",";
-            }
+    for (const auto& [hostname, uuids] : uniqueHostnames) {
+        if (uuids.size() > 1) {
+            dupHostnames += hostname + ",";
         }
     }
 
@@ -1583,12 +1562,12 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
 
         ControllerEthernet *it = discovered->controller;
         bool configuredChanged = false;
-        if (discovery.MatchConfiguredController(discovered, &configuredChanged) != nullptr) {
-            found = true;
-            continue;
-        }
+        auto known = discovery.MatchConfiguredController(discovered, &configuredChanged);
         if (configuredChanged) {
             found = true;
+        }
+        if (known != nullptr) {
+            continue;
         }
         auto c = _outputManager.GetControllers(it->GetIP());
         if (c.size() == 0) {
@@ -1601,42 +1580,30 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
                     && eth->GetProtocol() == it->GetProtocol()) {
                     if (ip_utils::IsValidHostname(eth->GetIP())) {
                         updated = true;
-                        found = true;
                     } else {
-                        if (isPingable[it->GetIP()]) {
-                            wxMessageDialog dialog(nullptr, "The discovered controller (" + it->GetIP() + ") matches an existing controller name (" + eth->GetName() + "/" + eth->GetIP() + "). Do you want to update the IP address of controller?", "Mismatch IP", wxYES_NO | wxCANCEL | wxICON_QUESTION);
-                            dialog.SetYesNoCancelLabels("Yes", "Add New", "Skip");
-                            int result = dialog.ShowModal();
-                            if (result == wxID_YES) {
-                                updated = true;
-                                eth->SetIP(it->GetIP());
-                                found = true;
-                            } else if (result == wxID_CANCEL) {
-                                updated = true;
-                                found = true;
-                            } else {
-                                addNew = true;
-                            }
-                        } else {
+                        wxMessageDialog dialog(nullptr, "The discovered controller (" + it->GetIP() + ") matches an existing controller name (" + eth->GetName() + "/" + eth->GetIP() + "). Do you want to update the IP address of controller?", "Mismatch IP", wxYES_NO | wxCANCEL | wxICON_QUESTION);
+                        dialog.SetYesNoCancelLabels("Yes", "Add New", "Skip");
+                        int result = dialog.ShowModal();
+                        if (result == wxID_YES) {
                             updated = true;
+                            eth->SetIP(it->GetIP());
                             found = true;
+                        } else if (result == wxID_CANCEL) {
+                            updated = true;
+                        } else {
+                            addNew = true;
                         }
                     }
                 }
             }
             if (!updated) {
-                if (isPingable[it->GetIP()]) {
-                    // a device answering on several IPs (e.g. wifi + ethernet) is one controller
-                    bool sameNameQueued = std::any_of(newControllers.begin(), newControllers.end(), [&](const auto& p) {
-                        return p.first->controller->GetName() == it->GetName()
-                            && p.first->controller->GetProtocol() == it->GetProtocol();
-                    });
-                    if (!sameNameQueued && newControllerIPs.insert(it->GetIP()).second) {
-                        newControllers.emplace_back(discovered, addNew);
-                    }
-                } else {
-                    discovered->controller = nullptr;
-                    found = true;
+                // a device without an id answering on several IPs (e.g. wifi + ethernet) is one controller
+                bool sameNameQueued = std::any_of(newControllers.begin(), newControllers.end(), [&](const auto& p) {
+                    return p.first->controller->GetName() == it->GetName()
+                        && p.first->controller->GetProtocol() == it->GetProtocol();
+                });
+                if (!sameNameQueued && newControllerIPs.insert(it->GetIP()).second) {
+                    newControllers.emplace_back(discovered, addNew);
                 }
             }
         } else {

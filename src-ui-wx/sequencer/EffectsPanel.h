@@ -28,6 +28,20 @@ class wxTimer;
 
 class wxStaticText;
 
+// The list of effects with one page of settings each. A size change goes to the
+// page on show only: wxWidgets sizes every page, and laying out the hidden ones
+// takes longer than all other work when a docked panel is resized. A hidden page
+// gets its size when it is shown (wxBookCtrlBase::DoSetSelection), so until then
+// the size it reports can be out of date.
+class EffectBook : public wxChoicebook
+{
+public:
+    using wxChoicebook::wxChoicebook;
+
+protected:
+    void DoSize() override;
+};
+
 class EffectsPanel: public wxPanel
 {
 public:
@@ -45,7 +59,8 @@ public:
     void SetEffectType(int effectId);
     void ValidateWindow();
     
-    wxString GetRandomEffectString(int effidx);
+    // onlyRandom leaves out the settings that would keep their current value
+    wxString GetRandomEffectString(int effidx, bool onlyRandom = false);
     bool isRandom_() const;
     bool WantOverlayBkg() const; //selectable clear canvas before render -DJ
     wxWindow* GetSelectedPanel() const;
@@ -54,7 +69,7 @@ public:
     void SetCollabNotice(const wxString& text);
 
     //(*Declarations(EffectsPanel)
-    wxChoicebook* EffectChoicebook;
+    EffectBook* EffectChoicebook;
     //*)
 
 protected:
@@ -77,7 +92,7 @@ private:
     void OnRightDownChoice(wxMouseEvent& event);
     void OnChoicePopup(wxCommandEvent& event);
     int GetRandomSliderValue(wxSlider* slider) const;
-    wxString GetRandomEffectStringFromWindow(wxWindow *ParentWin, const wxString &prefix);
+    wxString GetRandomEffectStringFromWindow(wxWindow *ParentWin, const wxString &prefix, bool onlyRandom);
     wxWindow* GetWindowPanel(wxWindow* w) const;
 
     //add lock/unlock/random state flags -DJ

@@ -123,7 +123,7 @@ std::list<std::string> PythonRunner::PromptMultiSelection(std::list<std::string>
     }
 
     // pre-select all items, as the Lua version does
-    CheckboxSelectDialog dlg(_frame, message, itemList, itemList);
+    CheckboxSelectDialog dlg(_frame, _("Select Items"), itemList, itemList, message);
 
     std::list<std::string> result;
     if (dlg.ShowModal() == wxID_OK) {
@@ -141,6 +141,7 @@ std::pair<std::list<std::string>, bool> PythonRunner::PromptSequences() const
 
     BatchRenderDialog dlg(_frame, _frame->GetOutputManager());
     dlg.SetTitle("Select Sequences");
+    dlg.Button_Ok->SetLabel("OK"); // the script decides what to do with the sequences
     if (dlg.Prepare(_frame->GetShowDirectory()) && dlg.ShowModal() == wxID_OK) {
         wxArrayString files = dlg.GetFileList();
 

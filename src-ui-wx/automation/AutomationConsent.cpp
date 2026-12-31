@@ -15,10 +15,13 @@
 #include <wx/button.h>
 #include <wx/dialog.h>
 #include <wx/menu.h>
+#include <wx/scrolwin.h>
+#include <wx/settings.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 #include <wx/timer.h>
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 
@@ -45,8 +48,8 @@ void DesktopAutomationConsent::CreateUI(wxMenu* toolsMenu) {
         return;
     }
     toolsMenu->AppendSeparator();
-    _endItem = toolsMenu->Append(wxID_ANY, "End Automation Edit Sessions",
-                                 "Stop scripts and AI assistants you allowed to edit the open sequence");
+    _endItem = toolsMenu->Append(wxID_ANY, _("End Automation Edit Sessions"),
+                                 _("Stop scripts and AI assistants you allowed to edit the open sequence"));
     _endItem->Enable(false);
     _frame->Bind(wxEVT_MENU, &DesktopAutomationConsent::OnEndSessions, this, _endItem->GetId());
 }
@@ -65,15 +68,26 @@ public:
     ConsentPrompt(wxWindow* parent, const std::string& message, std::function<void(bool)> answered) :
         // Stays on top: a modeless dialog otherwise opens behind the main
         // window (macOS), where the user won't see that something is waiting.
-        wxDialog(parent, wxID_ANY, "Automation Edit Request", wxDefaultPosition, wxDefaultSize, wxCAPTION | wxSTAY_ON_TOP),
+        wxDialog(parent, wxID_ANY, _("Automation Edit Request"), wxDefaultPosition, wxDefaultSize, wxCAPTION | wxSTAY_ON_TOP),
         _answered(std::move(answered)) {
         auto* sizer = new wxBoxSizer(wxVERTICAL);
-        auto* text = new wxStaticText(this, wxID_ANY, wxString::FromUTF8(message));
+        // The caller writes part of the text and may ask for hundreds of rows:
+        // scroll it, so that the buttons stay on the screen.
+        auto* page = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL);
+        auto* text = new wxStaticText(page, wxID_ANY, wxString::FromUTF8(message));
         text->Wrap(FromDIP(420));
-        sizer->Add(text, 1, wxALL | wxEXPAND, FromDIP(12));
+        auto* pageSizer = new wxBoxSizer(wxVERTICAL);
+        pageSizer->Add(text, 0, wxALL, FromDIP(12));
+        page->SetSizer(pageSizer);
+        page->SetScrollRate(0, FromDIP(10));
+        const wxSize best = pageSizer->GetMinSize();
+        const int height = std::min(best.y, FromDIP(420));
+        const int bar = height < best.y ? wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, this) : 0;
+        page->SetMinSize(wxSize(best.x + bar, height));
+        sizer->Add(page, 1, wxEXPAND);
         auto* buttons = new wxBoxSizer(wxHORIZONTAL);
-        auto* deny = new wxButton(this, wxID_ANY, "Deny");
-        auto* allow = new wxButton(this, wxID_ANY, "Allow");
+        auto* deny = new wxButton(this, wxID_ANY, _("Deny"));
+        auto* allow = new wxButton(this, wxID_ANY, _("Allow"));
         // A queued prompt opens where the last one was answered, so it can
         // catch a double-click meant for that one.
         deny->Disable();
@@ -87,6 +101,7 @@ public:
         sizer->Add(buttons, 0, wxALL | wxALIGN_RIGHT, FromDIP(12));
         SetSizerAndFit(sizer);
         deny->SetDefault();
+        SetEscapeId(deny->GetId());
         deny->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Answer(false); });
         allow->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Answer(true); });
         CentreOnParent();
@@ -113,22 +128,22 @@ private:
 
 std::string PromptText(const EditSessionRequest& req) {
     if (req.callerGrant) {
-        return req.callerDescription +
-               " wants to control xLights through its automation interface.\n\n"
+        return wxString::Format(_("%s wants to control xLights through its automation interface.\n\n"
                "If you allow it, it can do anything a script can: change and save sequences and the layout, render, "
                "upload to controllers, turn on output to lights, and run scripts.\n\n"
                "Only allow this if you started it. It lasts until you end it with Tools > End Automation Edit Sessions "
-               "or it is unused for 30 minutes.";
+               "or it is unused for 30 minutes."), wxString::FromUTF8(req.callerDescription)).utf8_string();
     }
     std::string msg;
     if (req.sequenceFile.empty()) {
-        msg = req.client + " wants to change the layout (models, groups and view objects).";
+        msg = wxString::Format(_("%s wants to change the layout (models, groups and view objects)."), wxString::FromUTF8(req.client)).utf8_string();
     } else {
-        std::string seq = xLightsFrame::CurrentSeqXmlFile != nullptr ? xLightsFrame::CurrentSeqXmlFile->GetName() : std::string("the open sequence");
-        msg = req.client + " wants to edit \"" + seq + "\"" + (req.layout ? " and the layout (models, groups and view objects)." : ".");
+        std::string seq = xLightsFrame::CurrentSeqXmlFile != nullptr ? xLightsFrame::CurrentSeqXmlFile->GetName() : _("the open sequence").utf8_string();
+        msg = wxString::Format(req.layout ? _("%s wants to edit \"%s\" and the layout (models, groups and view objects).") : _("%s wants to edit \"%s\"."),
+                               wxString::FromUTF8(req.client), wxString::FromUTF8(seq)).utf8_string();
     }
     if (!req.callerDescription.empty()) {
-        msg += "\n\nRequest from: " + req.callerDescription + ".";
+        msg += "\n\n" + wxString::Format(_("Request from: %s."), wxString::FromUTF8(req.callerDescription)).utf8_string();
     }
     if (!req.purpose.empty()) {
         msg += "\n\n\"" + req.purpose + "\"";
@@ -136,16 +151,16 @@ std::string PromptText(const EditSessionRequest& req) {
     if (req.sequenceFile.empty()) {
         // No sequence: there are no rows to list.
     } else if (req.rows.empty()) {
-        msg += "\n\nIt may change any row.";
+        msg += "\n\n" + _("It may change any row.").utf8_string();
     } else {
         std::string list;
         for (const auto& r : req.rows) {
             list += (list.empty() ? "" : ", ") + r;
         }
-        msg += "\n\nOnly these rows: " + list + ".";
+        msg += "\n\n" + wxString::Format(_("Only these rows: %s."), wxString::FromUTF8(list)).utf8_string();
     }
-    msg += std::string("\n\nEach change appears as it is made and can be undone") + (req.layout ? " (layout changes with the Layout tab's Undo)" : "") +
-           ". You can stop it at any time with Tools > End Automation Edit Sessions.";
+    msg += "\n\n" + (req.layout ? _("Each change appears as it is made and can be undone (layout changes with the Layout tab's Undo). You can stop it at any time with Tools > End Automation Edit Sessions.")
+                                : _("Each change appears as it is made and can be undone. You can stop it at any time with Tools > End Automation Edit Sessions.")).utf8_string();
     return msg;
 }
 } // namespace
@@ -165,7 +180,7 @@ void DesktopAutomationConsent::ShowPending() {
         _expiryTimer->Stop();
         const bool counted = allow ? _sessions.Approve(id, NowMS()) : _sessions.Deny(id, NowMS());
         if (!counted) {
-            _frame->SetStatusText("That automation edit request had already ended; nothing was allowed.");
+            _frame->SetStatusText(_("That automation edit request had already ended; nothing was allowed."));
         }
         _frame->CallAfter([this]() { ShowPending(); });
     });
@@ -187,7 +202,7 @@ void DesktopAutomationConsent::WithdrawIfAnswered() {
     _promptId.clear();
     _expiryTimer->Stop();
     dlg->Withdraw();
-    _frame->SetStatusText("An automation edit request expired before it was answered.");
+    _frame->SetStatusText(_("An automation edit request expired before it was answered."));
     _frame->CallAfter([this]() { ShowPending(); });
 }
 
@@ -212,13 +227,13 @@ void DesktopAutomationConsent::Update() {
     }
     if (names.size() != _lastActive) {
         if (names.empty()) {
-            _frame->SetStatusText("Automation edit session ended.");
+            _frame->SetStatusText(_("Automation edit session ended."));
         } else {
             std::string list;
             for (const auto& n : names) {
                 list += (list.empty() ? "" : ", ") + n;
             }
-            _frame->SetStatusText(wxString::FromUTF8("Automation editing allowed for: " + list));
+            _frame->SetStatusText(wxString::Format(_("Automation editing allowed for: %s"), wxString::FromUTF8(list)));
         }
         _lastActive = names.size();
     }

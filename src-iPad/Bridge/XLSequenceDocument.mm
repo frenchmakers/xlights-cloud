@@ -55,6 +55,7 @@
 #include "effects/PicturesEffect.h"
 #include "effects/GlediatorEffect.h"
 #include "effects/MovingHeadEffect.h"
+#include "effects/StateEffect.h"
 #include "graphics/xlGraphicsAccumulators.h"
 #include "media/AudioManager.h"
 #include "media/NoteImporter.h"
@@ -100,6 +101,7 @@
 #include "XmlSerializer/XmlSerializer.h"
 #include "XmlSerializer/XmlSerializeFunctions.h"
 #include "XmlSerializer/GdtfParser.h"
+#include "utils/ModelDefinitionHelpers.h"
 #include "utils/NodeUtils.h"
 #include "models/ArchesModel.h"
 #include "models/ThreePointScreenLocation.h"
@@ -1260,13 +1262,9 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     if (!_context || !_context->IsSequenceLoaded()) return @"Erase";
     auto* sf = _context->GetSequenceFile();
     if (!sf) return @"Erase";
-    // Desktop stores the literal choice string ("Erase"/"Canvas") on
-    // the Nutcracker data layer once the user picks one; an untouched
-    // sequence reports the ERASE_MODE sentinel. Normalize both to the
-    // two UI-facing strings.
-    const std::string mode = sf->GetRenderMode();
-    if (mode == "Canvas" || mode == SequenceFile::CANVAS_MODE) return @"Canvas";
-    return @"Erase";
+    // A stored literal "Canvas" (older iPad versions, the desktop's Render Mode
+    // list) has always rendered as erase, so it is reported as that.
+    return sf->IsCanvasMode() ? @"Canvas" : @"Erase";
 }
 
 - (BOOL)setRenderMode:(NSString*)mode {
@@ -1276,10 +1274,9 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     if (!sf || mode.length == 0) return NO;
     std::string m([mode UTF8String]);
     if (m != "Erase" && m != "Canvas") return NO;
-    const std::string cur = sf->GetRenderMode();
-    const bool curCanvas = (cur == "Canvas" || cur == SequenceFile::CANVAS_MODE);
-    if ((m == "Canvas") == curCanvas) return NO;
-    sf->SetRenderMode(m);
+    const bool canvas = m == "Canvas";
+    if (canvas == sf->IsCanvasMode()) return NO;
+    sf->SetRenderMode(canvas ? SequenceFile::CANVAS_MODE : SequenceFile::ERASE_MODE);
     _context->GetSequenceElements().IncrementChangeCount(nullptr);
     return YES;
 }
@@ -2562,6 +2559,26 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     return _context->TryLoadFseq(fseq, xsq) ? YES : NO;
 }
 
+- (BOOL)loadCanvasFramesFromPath:(NSString*)fseqPath {
+    if (!_context || fseqPath.length == 0) return NO;
+    return _context->LoadCanvasFrames([fseqPath UTF8String]) ? YES : NO;
+}
+
+- (void)reloadLostCanvasFrames {
+    if (!_context) return;
+    _context->ReloadLostCanvasFrames();
+}
+
+- (BOOL)keepsCanvasFseqAtPath:(NSString*)path {
+    if (!_context || path.length == 0) return NO;
+    return _context->KeepsCanvasFseq([path UTF8String]) ? YES : NO;
+}
+
+- (NSString*)canvasFramesPath {
+    if (!_context) return @"";
+    return [NSString stringWithUTF8String:_context->CanvasFramesFile().c_str()] ?: @"";
+}
+
 - (BOOL)removeWordsAndPhonemesAtRow:(int)rowIndex {
     auto& se = _context->GetSequenceElements();
     auto* row = se.GetRowInformation(rowIndex);
@@ -3086,55 +3103,30 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     if (startMS == nil || endMS == nil) return @"";
     if (words.count != startMS.count || words.count != endMS.count) return @"";
 
+    auto& se = _context->GetSequenceElements();
+    double freq = se.GetFrequency();
+    if (freq <= 0) freq = 50.0; // safe default
+
+    std::vector<LyricMark> lyrics;
+    lyrics.reserve(words.count);
+    for (NSUInteger i = 0; i < words.count; ++i) {
+        lyrics.push_back({ std::string([words[i] UTF8String]), [startMS[i] intValue], [endMS[i] intValue] });
+    }
+    auto const marks = PlaceLyricMarks(lyrics, freq);
+    if (marks.empty()) return @"";
+
     std::string trackName = (name && name.length > 0)
         ? std::string([name UTF8String])
         : std::string("AutoGen");
-    NewElementsRecorder recorder(_context->GetSequenceElements(), "Generate AI Lyrics");
+    NewElementsRecorder recorder(se, "Generate AI Lyrics");
     TimingElement* element = _context->AddTimingElement(trackName, "");
     if (!element) return @"";
 
     EffectLayer* layer = element->GetEffectLayer(0);
     if (!layer) return @"";
 
-    auto& se = _context->GetSequenceElements();
-    double freq = se.GetFrequency();
-    if (freq <= 0) freq = 50.0; // safe default
-
-    auto roundPair = [&](int sms, int ems) {
-        int s = RoundToMultipleOfPeriod(sms, freq);
-        int e = RoundToMultipleOfPeriod(ems, freq);
-        if (s == e) {
-            e = RoundToMultipleOfPeriod((int)(s + 1000.0 / freq), freq);
-        }
-        return std::make_pair(s, e);
-    };
-
-    int previousEnd = -1;
-    for (NSUInteger i = 0; i < words.count; ++i) {
-        NSString* w = words[i];
-        if (w == nil || w.length == 0) continue;
-
-        std::string raw([w UTF8String]);
-        // Match desktop GenerateAILyrics: trim whitespace, skip
-        // entries that contain nothing but whitespace.
-        std::string trimmed = Trim(raw);
-        if (trimmed.empty()) continue;
-        bool hasText = std::any_of(trimmed.begin(), trimmed.end(),
-                                    [](unsigned char ch) { return !std::isspace(ch); });
-        if (!hasText) continue;
-
-        auto [s, e] = roundPair([startMS[i] intValue], [endMS[i] intValue]);
-        if (e <= s) continue;
-        // Avoid overlapping the previous mark — the recognizer
-        // sometimes produces back-to-back segments whose rounded
-        // boundaries collide. Bias the new mark forward so they sit
-        // adjacent rather than overlapping.
-        if (s < previousEnd) {
-            s = previousEnd;
-            if (e <= s) continue;
-        }
-        layer->AddEffect(0, trimmed, "", "", s, e, EFFECT_NOT_SELECTED, false);
-        previousEnd = e;
+    for (auto const& mark : marks) {
+        layer->AddEffect(0, mark.text, "", "", mark.startMS, mark.endMS, EFFECT_NOT_SELECTED, false);
     }
 
     se.IncrementChangeCount(nullptr);
@@ -3822,16 +3814,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     // to the source view follow (desktop `OnButtonCloneClick` copies
     // the source view's timing memberships onto the clone).
     se.AddView(n);
-    std::vector<std::string> timings;
-    for (int i = 0; i < (int)se.GetElementCount(idx); i++) {
-        Element* elem = se.GetElement(i, idx);
-        if (elem && elem->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
-            timings.push_back(elem->GetName());
-        }
-    }
-    if (!timings.empty()) {
-        se.AddViewToTimings(timings, n);
-    }
+    se.AddViewToTimings(se.GetTimingsInView(idx), n);
 
     se.IncrementChangeCount(nullptr);
     [self persistViews];
@@ -6409,7 +6392,7 @@ static NSDictionary<NSString*, id>* XLIncomingResult(iPadRenderContext::Incoming
     DmxModel* dmx = dynamic_cast<DmxModel*>(m);
     if (!dmx) return @[];
     NSMutableArray<NSString*>* out = [NSMutableArray array];
-    for (const std::string& name : dmx->GenerateNodeNames()) {
+    for (const std::string& name : dmx->GenerateValidNodeNames()) {
         [out addObject:XLShowString(name)];
     }
     return out;
@@ -6433,6 +6416,44 @@ static FaceStateData faceStateFromNSDict(NSDictionary<NSString*, NSDictionary<NS
     }
     return out;
 }
+static NSDictionary<NSString*, NSString*>* definitionToNSDict(const ModelDefinitions::Definition& definition) {
+    NSMutableDictionary<NSString*, NSString*>* out = [NSMutableDictionary dictionary];
+    for (const auto& [key, value] : definition) {
+        out[XLShowString(key)] = XLShowString(value);
+    }
+    return out;
+}
+
++ (NSDictionary<NSString*, NSString*>*)nodeRangeDefinition {
+    return definitionToNSDict(ModelDefinitions::NewNodeRangeDefinition());
+}
+
++ (NSDictionary<NSString*, NSString*>*)newDimmingDefinition {
+    return definitionToNSDict(ModelDefinitions::NewDimmingDefinition());
+}
+
++ (NSArray<NSString*>*)faceDefinitionKeys {
+    return XLShowStrings(ModelDefinitions::FaceNodeKeys());
+}
+
++ (NSArray<NSString*>*)dimmingDefinitionKeys {
+    return XLShowStrings(ModelDefinitions::DimmingKeys());
+}
+
++ (BOOL)isStateName:(NSString*)name {
+    return ModelDefinitions::IsStateName(std::string(name.UTF8String ?: "")) ? YES : NO;
+}
+
++ (NSDictionary<NSString*, NSString*>*)definition:(NSDictionary<NSString*, NSString*>*)definition
+                                      addingState:(NSString*)name {
+    ModelDefinitions::Definition out;
+    for (NSString* key in definition) {
+        out[std::string(key.UTF8String ?: "")] = std::string(definition[key].UTF8String ?: "");
+    }
+    ModelDefinitions::AddState(out, std::string(name.UTF8String ?: ""));
+    return definitionToNSDict(out);
+}
+
 static NSDictionary<NSString*, NSDictionary<NSString*, NSString*>*>* faceStateToNSDict(const FaceStateData& info) {
     NSMutableDictionary<NSString*, NSMutableDictionary<NSString*, NSString*>*>* out =
         [NSMutableDictionary dictionary];
@@ -6496,7 +6517,11 @@ static NSDictionary<NSString*, NSDictionary<NSString*, NSString*>*>* faceStateTo
     Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
     if (!m) return NO;
     _context->AbortRender(5000);
-    m->SetDimmingInfo(faceStateFromNSDict(entries));
+    FaceStateData info = faceStateFromNSDict(entries);
+    for (auto& [name, definition] : info) {
+        ModelDefinitions::CompleteDimmingDefinition(definition);
+    }
+    m->SetDimmingInfo(info);
     _context->MarkLayoutModelDirty(std::string(modelName.UTF8String));
     return YES;
 }
@@ -9187,7 +9212,7 @@ static void BuildCubeProps(CubeModel* c, NSMutableArray* out) {
         @"Stacked Front/Back",   @"Stacked Left/Right",
     ];
     NSArray<NSString*>* strands = @[
-        @"Zig Zag", @"No Zig Zag", @"Aternate Pixel",
+        @"Zig Zag", @"No Zig Zag", @"Alternate Pixel",
     ];
     [out addObject:MakeEnumProp(@"CubeShape", @"Shape",
                                  c->GetCubeShape(), shapes)];
@@ -9449,7 +9474,7 @@ static void AppendDmxColorProps(DmxColorAbility* color, NSMutableArray* out) {
         }
         [out addObject:@{
             @"key":   @"DmxWheelColorList",
-            @"label": @"Wheel Colours",
+            @"label": @"Wheel Colors",
             @"kind":  @"wheelColorList",
             @"value": wheelEntries,
         }];
@@ -10892,6 +10917,9 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     BOOL ok = NO;
     BOOL changed = NO;
     std::string k = key.UTF8String;
+    const auto* dmxModel = dynamic_cast<const DmxModel*>(m);
+    const int oldDmxChannels = dmxModel ? dmxModel->GetDmxChannelCount() : 0;
+    const uint32_t oldChannels = m->GetChanCount();
 
     // Matrix family (Matrix / Tree / Sphere) all share these keys
     // because Tree + Sphere extend Matrix. Specialised setters fall
@@ -11464,7 +11492,17 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     } else if (k == "PolyLineStrings") {
         int v = asInt(&ok); if (!ok) return NO;
         auto* pl = dynamic_cast<PolyLineModel*>(m);
-        if (pl && pl->GetNumStrings() != v) { pl->SetNumStrings(v); changed = YES; }
+        if (pl && pl->GetNumStrings() != v) {
+            pl->SetNumStrings(v);
+            pl->SetHasIndivStartNodes(v > 1);
+            if (v > 1) {
+                pl->SetIndivStartNodesCount(v);
+                for (int x = 0; x < v; ++x) {
+                    pl->SetIndivStartNode(x, pl->ComputeStringStartNode(x));
+                }
+            }
+            changed = YES;
+        }
     } else if (k == "PolyLineStart") {
         int v = asInt(&ok); if (!ok) return NO;
         m->SetDirection(v == 0 ? "L" : "R");
@@ -12485,9 +12523,13 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     else if (k == "ServoNumServos") {
         int v = asInt(&ok); if (!ok) return NO;
         if (auto* ds = dynamic_cast<DmxServo*>(m); ds && ds->GetNumServos() != v) {
-            ds->SetNumServos(v); changed = YES;
+            ds->SetNumServos(v);
+            ds->SetUpdateNodeNames(true);
+            changed = YES;
         } else if (auto* ds3 = dynamic_cast<DmxServo3d*>(m); ds3 && ds3->GetNumServos() != v) {
-            ds3->SetNumServos(v); changed = YES;
+            ds3->SetNumServos(v);
+            ds3->UpdateNodeNames();
+            changed = YES;
         }
     } else if (k == "Servo3dNumStatic") {
         int v = asInt(&ok); if (!ok) return NO;
@@ -12533,8 +12575,14 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         BOOL v = asBool(&ok); if (!ok) return NO;
         if (auto* ds = dynamic_cast<DmxServo*>(m); ds && ds->Is16Bit() != (bool)v) {
             ds->SetIs16Bit(v); changed = YES;
+            for (int i = 0; i < ds->GetNumServos(); ++i) {
+                if (Servo* s = ds->GetServo(i)) s->SetChannel(v ? i * 2 + 1 : i + 1);
+            }
+            ds->SetUpdateNodeNames(true);
         } else if (auto* ds3 = dynamic_cast<DmxServo3d*>(m); ds3 && ds3->Is16Bit() != (bool)v) {
             ds3->SetIs16Bit(v); changed = YES;
+            ds3->UpdateBits();
+            ds3->UpdateNodeNames();
         }
     } else if (k == "ServoBrightness") {
         double v = asDouble(&ok); if (!ok) return NO;
@@ -12709,6 +12757,10 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     if (changed) {
         m->IncrementChangeCount();
         m->Reinitialize();
+        // Reinitialize can raise the count too, to fit the servos.
+        if ((dmxModel && dmxModel->GetDmxChannelCount() != oldDmxChannels) || m->GetChanCount() != oldChannels) {
+            [self reworkAndRecalcStartChannels];
+        }
         _context->MarkLayoutModelDirty(modelName.UTF8String);
     }
     return changed;
@@ -13633,6 +13685,19 @@ std::string buildXccDocument(const std::string& serialised) {
     return [self _keysOfFaceStateData:m->GetStateInfo()];
 }
 
+- (NSArray<NSString*>*)stateNamesForRow:(int)rowIndex definition:(NSString*)definition {
+    if (!_context) return @[];
+    return XLShowStrings(StateEffect::StateChoices([self _targetModelForRow:rowIndex],
+                                                   std::string(definition.UTF8String ?: "")));
+}
+
+- (NSString*)state:(NSString*)state forDefinition:(NSString*)definition onRow:(int)rowIndex {
+    if (!_context) return state;
+    return XLShowString(StateEffect::StateForDefinition([self _targetModelForRow:rowIndex],
+                                                        std::string(definition.UTF8String ?: ""),
+                                                        std::string(state.UTF8String ?: "")));
+}
+
 - (NSString*)seedSettingsForEffect:(NSString*)effectName onRow:(int)rowIndex {
     if (!_context || !_context->IsSequenceLoaded() || effectName.length == 0) return @"";
     std::string name([effectName UTF8String]);
@@ -13643,14 +13708,11 @@ std::string buildXccDocument(const std::string& serialised) {
     // the JSON metadata on both platforms, so only the selections that
     // come from a live list need seeding here.
     if (name == "State") {
-        // StatePanel.cpp:114-121 — state source, first state in the
-        // model's list. iPad derives the mode from which key is
-        // non-empty, so seeding the state alone puts it in state mode.
-        NSArray<NSString*>* states = [self statesForRow:rowIndex atIndex:0];
-        if (states.count > 0) {
-            return [NSString stringWithFormat:@"E_CHOICE_State_State=%@", states.firstObject];
-        }
-        return @"";
+        // StatePanel::SetDefaultParameters — state source, first entry
+        // of the list, which is <ALL>. iPad derives the mode from which
+        // key is non-empty, so seeding the state alone puts it in state
+        // mode. The definition stays unset, as on desktop.
+        return XLShowString(StateEffect::NewEffectSettings());
     }
     if (name == "Faces") {
         // FacesPanel.cpp:154-165 — phoneme source with "AI" selected.
@@ -13691,6 +13753,17 @@ std::string buildXccDocument(const std::string& serialised) {
         if (name.empty()) continue;
         if (!name.empty() && name[0] == '-') continue;  // desktop skips "-..." names
         [out addObject:[NSString stringWithUTF8String:name.c_str()]];
+    }
+    return out;
+}
+
+- (NSArray<NSString*>*)elementNamesWithEffectsForRow:(int)rowIndex {
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    EffectLayer* layer = [self effectLayerForRow:rowIndex];
+    if (!layer || !layer->GetParentElement()) return out;
+    const std::string own = layer->GetParentElement()->GetFullName();
+    for (const auto& name : _context->GetSequenceElements().GetAllElementNamesWithEffectsExtended()) {
+        if (name != own) [out addObject:[NSString stringWithUTF8String:name.c_str()]];
     }
     return out;
 }
@@ -14300,7 +14373,7 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
         int n = se.GetRowInformationSize();
         for (int i = 0; i < n; ++i) {
             auto* ri = se.GetRowInformation(i);
-            if (ri && ri->element == container && ri->layerIndex == layer->GetIndex()
+            if (ri && ri->element == container && ri->layerIndex == layer->GetLayerNumber() - 1
                 && ri->strandIndex < 0 && ri->nodeIndex < 0) {
                 for (int x = 0; x < layer->GetEffectCount(); ++x) {
                     if (layer->GetEffect(x) == ef) return {i, x};
@@ -14328,7 +14401,7 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
             @"effectIndex": @(vis.second),
             @"modelName": [NSString stringWithUTF8String:container->GetModelName().c_str()],
             @"effectName": [NSString stringWithUTF8String:ef->GetEffectName().c_str()],
-            @"layerIndex": @(layer->GetIndex()),
+            @"layerIndex": @(layer->GetLayerNumber() - 1),
         }];
     };
 
@@ -14524,7 +14597,7 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     return @{
         @"element": (elem ? [NSString stringWithUTF8String:elem->GetFullName().c_str()] : nil) ?: @"",
         @"name": [NSString stringWithUTF8String:e->GetEffectName().c_str()] ?: @"",
-        @"layer": @(layer ? layer->GetIndex() : 0),
+        @"layer": @(layer ? layer->GetLayerNumber() - 1 : 0),
         @"startMS": @(e->GetStartTimeMS()),
         @"endMS": @(e->GetEndTimeMS()),
         @"loop": @(b.loop),
@@ -16443,7 +16516,7 @@ NSString* OptionalString(const std::string& s) {
                             modelName:OptionalString(iss.modelName)
                            effectName:OptionalString(iss.effectName)
                           startTimeMS:iss.startTimeMS
-                           layerIndex:iss.layerIndex];
+                           layerIndex:iss.layerIndex > 0 ? iss.layerIndex - 1 : -1];
             [issues addObject:out];
         }
     }
@@ -16484,7 +16557,7 @@ void appendLayerMatches(EffectLayer* layer,
                         NSInteger maxResults,
                         NSMutableArray<XLFindEffectResult*>* out) {
     if (!layer) return;
-    int layerNum = layer->GetLayerNumber();
+    int layerIndex = layer->GetLayerNumber() - 1;
     int nEffects = (int)layer->GetEffectCount();
     for (int ei = 0; ei < nEffects && (NSInteger)out.count < maxResults; ++ei) {
         Effect* eff = layer->GetEffect(ei);
@@ -16499,7 +16572,7 @@ void appendLayerMatches(EffectLayer* layer,
             initWithModelName:[NSString stringWithUTF8String:modelName.c_str()]
                   elementName:[NSString stringWithUTF8String:elementName.c_str()]
                    effectName:[NSString stringWithUTF8String:eff->GetEffectName().c_str()]
-                   layerIndex:layerNum
+                   layerIndex:layerIndex
                   startTimeMS:eff->GetStartTimeMS()
                matchedSetting:[NSString stringWithUTF8String:matched.c_str()]];
         [out addObject:r];
@@ -19846,8 +19919,44 @@ static std::vector<std::string> ToStringVector(NSArray<NSString*>* names) {
 // controller / port.
 - (void)reworkAndRecalcStartChannels {
     if (!_context || !_context->HasModelManager()) return;
-    _context->GetModelManager().ReworkStartChannel();
-    _context->GetModelManager().RecalcStartChannels();
+    auto& models = _context->GetModelManager();
+    auto& outputs = _context->GetOutputManager();
+    // Turning individual start channels off is all the rework does to them.
+    auto modelState = [](const Model* m) {
+        return std::make_tuple(m->GetModelStartChannel(), m->GetModelChain(), m->HasIndividualStartChannels());
+    };
+    std::map<std::string, std::tuple<std::string, std::string, bool>> before;
+    for (const auto& [name, m] : models.GetModels()) {
+        before[name] = modelState(m);
+    }
+    // Each output counts: the total stays the same when one controller
+    // grows by what another one loses.
+    auto outputSizes = [&outputs] {
+        std::vector<std::vector<std::pair<int, int32_t>>> sizes;
+        for (const auto& c : outputs.GetControllers()) {
+            auto& size = sizes.emplace_back();
+            for (const auto& o : c->GetOutputs()) {
+                size.emplace_back(o->GetUniverse(), o->GetChannels());
+            }
+        }
+        return sizes;
+    };
+    const auto oldSizes = outputSizes();
+
+    models.ReworkStartChannel();
+    models.RecalcStartChannels();
+
+    // Saving writes only what is marked as changed, and the rework moves
+    // the models behind the edited one too.
+    for (const auto& [name, m] : models.GetModels()) {
+        const auto it = before.find(name);
+        if (it != before.end() && it->second != modelState(m)) {
+            _context->MarkLayoutModelDirty(name);
+        }
+    }
+    if (outputSizes() != oldSizes) {
+        _context->MarkControllersDirty();
+    }
 }
 
 #pragma mark - J-31.6 — Controller upload
@@ -20148,6 +20257,7 @@ public:
 
     discovery.Discover();
     FPP::FinishControllerSeeding(discovery, seedAddresses);
+    discovery.MergeDeviceAddresses();
 
     // Walk each result. Auto-add when there's no conflict;
     // otherwise capture the conflict for the SwiftUI side to
@@ -20243,7 +20353,7 @@ public:
         }
 
         // No conflict — hold it until the user confirms the add.
-        // A device answering on several IPs (e.g. wifi + ethernet) is one controller.
+        // A device without an id answering on several IPs (e.g. wifi + ethernet) is one controller.
         bool sameNamePending = std::any_of(_pendingDiscoveredControllers.begin(), _pendingDiscoveredControllers.end(),
                                            [eth](const auto& p) {
                                                return p->GetName() == eth->GetName() && p->GetProtocol() == eth->GetProtocol();
@@ -20256,6 +20366,8 @@ public:
                 eth->SetVendor("FPP");
             }
         }
+        // MatchConfiguredController did not record it if the layout is locked
+        eth->SetUUID(Discovery::UsableUUID(d->uuid));
         [pendingNames addObject:[NSString stringWithFormat:@"%s (%s)", eth->GetName().c_str(), eth->GetIP().c_str()]];
         _pendingDiscoveredControllers.emplace_back(eth);
         d->controller = nullptr;
@@ -20396,8 +20508,8 @@ static NSDictionary* BuildWiringModelEntry(UDControllerPortModel* pm,
     }
     if (pm) {
         d[@"string"]               = @(pm->GetString());
-        d[@"startChannel"]         = @((long long)pm->GetStartChannel());
-        d[@"endChannel"]           = @((long long)pm->GetEndChannel());
+        d[@"startChannel"]         = @((long long)pm->GetOneBasedStartChannel());
+        d[@"endChannel"]           = @((long long)pm->GetOneBasedEndChannel());
         d[@"channels"]             = @((long long)pm->Channels());
         d[@"smartRemote"]          = @(pm->GetSmartRemote());
         char letter = pm->GetSmartRemoteLetter();
@@ -20450,7 +20562,8 @@ static NSString* PortDisplayName(const std::string& type, int portNum) {
 static NSDictionary* BuildWiringPortEntry(UDControllerPort* port,
                                            Controller* controller,
                                            const ControllerCaps* caps,
-                                           bool isPixel) {
+                                           bool isPixel,
+                                           UDControllerPort::ChannelRanges* used = nullptr) {
     if (!port) return @{};
     const std::string type = port->GetType();
     NSMutableArray<NSDictionary*>* modelEntries = [NSMutableArray array];
@@ -20463,11 +20576,12 @@ static NSDictionary* BuildWiringPortEntry(UDControllerPort* port,
     // _protocol is empty, which is always true for ports the
     // user hasn't dropped a model onto yet. The empty case is
     // shown as a "Drop here" target in the UI, not as a
-    // hardware-validity error.
+    // hardware-validity error. Check only has rules for pixel and
+    // serial ports, so like UDController::Check leave out the others.
     bool valid = true;
     std::string reason;
-    if (port->GetModelCount() > 0 && caps) {
-        valid = port->Check(controller, isPixel, caps, reason);
+    if ((type == "Pixel" || type == "Serial") && port->GetModelCount() > 0 && caps) {
+        valid = port->Check(controller, isPixel, caps, reason, used);
     }
     NSString* name = PortDisplayName(type, port->GetPort());
     if (type == "Serial" && caps != nullptr) {
@@ -20549,16 +20663,17 @@ static NSDictionary* BuildEmptyPortEntry(NSString* kind,
     const int capsSerial = caps ? caps->GetMaxSerialPort() : 0;
     const int hiPixel  = std::max(capsPixel,  cud.GetMaxPixelPort());
     const int hiSerial = std::max(capsSerial, cud.GetMaxSerialPort());
+    UDControllerPort::ChannelRanges used;
     for (int p = 1; p <= hiPixel; ++p) {
         if (cud.HasPixelPort(p)) {
-            [ports addObject:BuildWiringPortEntry(cud.GetControllerPixelPort(p), c, caps, /*pixel*/ true)];
+            [ports addObject:BuildWiringPortEntry(cud.GetControllerPixelPort(p), c, caps, /*pixel*/ true, &used)];
         } else {
             [ports addObject:BuildEmptyPortEntry(@"pixel", p, "Pixel")];
         }
     }
     for (int p = 1; p <= hiSerial; ++p) {
         if (cud.HasSerialPort(p)) {
-            [ports addObject:BuildWiringPortEntry(cud.GetControllerSerialPort(p), c, caps, /*pixel*/ false)];
+            [ports addObject:BuildWiringPortEntry(cud.GetControllerSerialPort(p), c, caps, /*pixel*/ false, &used)];
         } else if (p <= capsSerial || caps == nullptr || !caps->IsExtraSerialPort(p)) {
             // an adapter port only shows once a model is on it, not as a dozen empty rows
             NSMutableDictionary* e = [BuildEmptyPortEntry(@"serial", p, "Serial") mutableCopy];
@@ -22280,32 +22395,15 @@ static std::string FPPFailureMessage(const FPP* f) {
         for (auto& v : frames) v.resize(channels);
 
         uint32_t frame = 0;
+        bool damaged = false;
         while (frame < numFrames && !cancelledFlag) {
             // Read the next batch of frames from the source.
             int lastBuffered = 0;
             uint32_t startFrame = frame;
             while (lastBuffered < FRAMES_TO_BUFFER && frame < numFrames) {
                 FSEQFile::FrameData* fd = seq->getFrame(frame);
-                if (!fd) {
-                    // Skip the frame; subsequent reads keep going.
-                    lastBuffered++;
-                    frame++;
-                    continue;
-                }
-                if (!fd->readFrame(frames[lastBuffered].data(), channels)) {
-                    delete fd;
-                    cancelledFlag = false;
-                    // Mark every prepared target as failed — a corrupt
-                    // source fseq is a batch-level fault.
-                    for (TargetCtx& c : ctxs) {
-                        if (c.prepared && !c.failed) {
-                            c.failed = true;
-                            c.message = "FSEQ corrupt at frame " +
-                                std::to_string(startFrame + lastBuffered);
-                        }
-                    }
-                    frame = numFrames;  // break outer loop
-                    break;
+                if (!fd || !fd->readFrame(frames[lastBuffered].data(), channels)) {
+                    damaged = true;
                 }
                 delete fd;
                 lastBuffered++;
@@ -22345,6 +22443,15 @@ static std::string FPPFailureMessage(const FPP* f) {
             // network transfer can drain while the CPU works on the
             // next batch's transcode.
             pumpCurls();
+        }
+        if (!cancelledFlag && (damaged || seq->readFailed())) {
+            // A damaged source is a fault of every target that is sent it.
+            for (TargetCtx& c : ctxs) {
+                if (c.prepared && !c.failed && c.fpp->WillUploadSequence()) {
+                    c.failed = true;
+                    c.message = FPP::DAMAGED_SEQUENCE;
+                }
+            }
         }
     }
 

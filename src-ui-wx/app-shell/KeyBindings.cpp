@@ -319,6 +319,13 @@ static  std::vector<std::pair<std::string, KBSCOPE>> KeyBindingTypes =
 static  std::vector<std::pair<std::string, std::string>> keyBindingTips = {
     { "TIMING_ADD", wxTRANSLATE("Add a timing mark.") },
     { "TIMING_SPLIT", wxTRANSLATE("Split a timing mark.") },
+    { "TIMING_DIVIDE_2", wxTRANSLATE("Divide the selected timing marks into 2.") },
+    { "TIMING_DIVIDE_3", wxTRANSLATE("Divide the selected timing marks into 3.") },
+    { "TIMING_DIVIDE_4", wxTRANSLATE("Divide the selected timing marks into 4.") },
+    { "TIMING_DIVIDE_6", wxTRANSLATE("Divide the selected timing marks into 6.") },
+    { "TIMING_DIVIDE_8", wxTRANSLATE("Divide the selected timing marks into 8.") },
+    { "TIMING_DIVIDE_12", wxTRANSLATE("Divide the selected timing marks into 12.") },
+    { "TIMING_DIVIDE_16", wxTRANSLATE("Divide the selected timing marks into 16.") },
     { "ZOOM_IN", wxTRANSLATE("Zoom into the effects grid.") },
     { "ZOOM_OUT", wxTRANSLATE("Zoom out of the effects grid.") },
     { "ZOOM_SEL", wxTRANSLATE("Zoom so selected timeline fills the screen.") },
@@ -404,8 +411,8 @@ static  std::vector<std::pair<std::string, std::string>> keyBindingTips = {
     { "CANCEL_RENDER", wxTRANSLATE("Cancel current rendering activity.") },
     { "TOGGLE_RENDER", wxTRANSLATE("Toggle background rendering.") },
     { "PRESETS_TOGGLE", wxTRANSLATE("Toggle display of the presets panel.") },
-    { "FOCUS_SEQUENCER", wxTRANSLATE("Force keyboard focus to the effects gid.") }, // This forces focus to the sequencer for situations where keys dont seem to work. It must be mapped to function key
-    { "VALUECURVES_TOGGLE", wxTRANSLATE("Toggle display of the value curves droppper panel.") },
+    { "FOCUS_SEQUENCER", wxTRANSLATE("Force keyboard focus to the effects grid.") }, // This forces focus to the sequencer for situations where keys dont seem to work. It must be mapped to function key
+    { "VALUECURVES_TOGGLE", wxTRANSLATE("Toggle display of the value curves dropper panel.") },
     { "COLOR_DROPPER_TOGGLE", wxTRANSLATE("Toggle display of the color dropper panel.") },
     { "AUDIO_FULL_SPEED", wxTRANSLATE("Playback audio at normal speed.") },
     { "AUDIO_F_1_5_SPEED", wxTRANSLATE("Playback audio at 1.5 times speed.") },
@@ -596,25 +603,25 @@ const std::vector<KeyBinding> DefaultBindings =
     KeyBinding(false, std::string("D"), "T_TEXTCTRL_Fadeout=1.00", xlights_version_string, false, false, true, false)
 };
 
-// These are the keys that were hard coded before 2018.28 and thus need to be inserted if they are not present
+// These are the keys that were hard coded before 2018.28 and thus need to be inserted into files from before then
 const std::vector<std::pair<std::string, std::string>> ConvertKeys =
 {
-    { "OPEN_SEQUENCE", "CTRL+o" },
-    { "NEW_SEQUENCE", "CTRL+n" },
-    { "PAUSE", "PAUSE" },
-    { "START_OF_SONG", "HOME" },
-    { "END_OF_SONG", "END" },
-    { "SAVE_CURRENT_TAB", "CTRL+s" },
-    { "MARK_SPOT", "CTRL+." },
-    { "RETURN_TO_SPOT", "CTRL+/" },
-    { "MARK_SPOT", "RCTRL+." },
-    { "RETURN_TO_SPOT", "RCTRL+/" },
-    { "TOGGLE_PLAY", "SPACE" },
-    { "BACKUP", "F10" },
-    { "ALTERNATE_BACKUP", "F11" },
-    { "SELECT_SHOW_FOLDER", "F9" },
-    { "CANCEL_RENDER", "ESCAPE" },
-    { "FOCUS_SEQUENCER", "F12" }
+    { "OPEN_SEQUENCE", wxTRANSLATE("CTRL+o") },
+    { "NEW_SEQUENCE", wxTRANSLATE("CTRL+n") },
+    { "PAUSE", wxTRANSLATE("PAUSE") },
+    { "START_OF_SONG", wxTRANSLATE("HOME") },
+    { "END_OF_SONG", wxTRANSLATE("END") },
+    { "SAVE_CURRENT_TAB", wxTRANSLATE("CTRL+s") },
+    { "MARK_SPOT", wxTRANSLATE("CTRL+.") },
+    { "RETURN_TO_SPOT", wxTRANSLATE("CTRL+/") },
+    { "MARK_SPOT", wxTRANSLATE("RCTRL+.") },
+    { "RETURN_TO_SPOT", wxTRANSLATE("RCTRL+/") },
+    { "TOGGLE_PLAY", wxTRANSLATE("SPACE") },
+    { "BACKUP", wxTRANSLATE("F10") },
+    { "ALTERNATE_BACKUP", wxTRANSLATE("F11") },
+    { "SELECT_SHOW_FOLDER", wxTRANSLATE("F9") },
+    { "CANCEL_RENDER", wxTRANSLATE("ESCAPE") },
+    { "FOCUS_SEQUENCER", wxTRANSLATE("F12") }
 };
 
 // These are the keys that we we consider equivalent
@@ -951,7 +958,7 @@ wxKeyCode KeyBinding::DecodeKey(std::string key) noexcept
     if (key == "PGUP" || key == "PAGEUP") {
         return WXK_PAGEUP;
     }
-    if (key == "PGDN" || key == "PAGEDOWN") {
+    if (key == "PGDN" || key == "PGDOWN" || key == "PAGEDOWN") {
         return WXK_PAGEDOWN;
     }
     if (key == "PAUSE") {
@@ -1053,6 +1060,44 @@ bool KeyBinding::IsControlEqual(KeyBinding const& key, const bool& ctrl, const b
     return key.RequiresControl() == ctrl && key.RequiresRawControl() == rctrl;
 }
 #pragma endregion Static functions
+
+wxString KeyBinding::ShortcutText(bool control, bool alt, bool shift, bool rawControl, const wxString& key)
+{
+    wxString res;
+#ifdef __WXOSX__
+    if (rawControl) res += L"\u2303";
+    if (alt) res += L"\u2325";
+    if (shift) res += L"\u21E7";
+    if (control) res += L"\u2318";
+#else
+    if (control || rawControl) res += "Ctrl+"; // the same key everywhere but on a Mac
+    if (alt) res += "Alt+";
+    if (shift) res += "Shift+";
+#endif
+    return res + key;
+}
+
+wxString KeyBinding::ShortcutText() const
+{
+    if (_disabled || _key == WXK_NONE) {
+        return wxString();
+    }
+    wxString text = ShortcutText(_control, _alt, _shift && !IsShiftedKey(_key), _rcontrol, KeyName(_key));
+#ifndef __WXOSX__
+    if (_rcontrol) {
+        text += " (Control on a Mac)";
+    }
+#endif
+    return text;
+}
+
+wxString KeyBinding::KeyName(wxKeyCode key)
+{
+    if (key == WXK_PAGEUP) return "Page Up";
+    if (key == WXK_PAGEDOWN) return "Page Down";
+    const wxString name = EncodeKey(key, true);
+    return name.Left(1) + name.Mid(1).Lower();
+}
 
 std::string KeyBinding::KeyDescription() const noexcept
 {
@@ -1157,8 +1202,15 @@ bool KeyBinding::IsDuplicateKey(const KeyBinding& b) const
     if (_id == b.GetId()) return false;
 
     if (b.GetScope() == GetScope() || GetScope() == KBSCOPE::All || b.GetScope() == KBSCOPE::All) {
-        if (b.GetKey() == GetKey() && b.RequiresAlt() == RequiresAlt() && KeyBinding::IsControlEqual(b, RequiresControl(), RequiresRawControl()) && b.RequiresShift() == RequiresShift()) {
-            return true;
+        if (b.GetKey() == GetKey() && b.RequiresAlt() == RequiresAlt() && b.RequiresShift() == RequiresShift()) {
+            if (KeyBinding::IsControlEqual(b, RequiresControl(), RequiresRawControl())) {
+                return true;
+            }
+#ifndef __WXOSX__
+            // Ctrl presses both kinds here. One action may have both, as Mark Spot does by default.
+            const bool sameAction = b._type == _type && b._effectName == _effectName && b._effectString == _effectString;
+            return !sameAction && (b._control || b._rcontrol) && (_control || _rcontrol);
+#endif
         }
     }
     return false;
@@ -1233,13 +1285,14 @@ void KeyBindingMap::Load(const wxFileName &fileName) noexcept
             }
 
             // add in the missing essential key bindings if not present
-            for (auto ck : ConvertKeys) {
-                // const auto&[type, key] = ck;
-                auto type = ck.first;
-                auto key = ck.second;
+            for (auto ck = begin(ConvertKeys); ck != end(ConvertKeys); ++ck) {
+                auto type = ck->first;
+                auto key = ck->second;
 
-                bool found = std::find_if(begin(_bindings), end(_bindings), [type, key](const KeyBinding& b) {return b.GetType() == type && b.KeyDescription() == key; }) != _bindings.end();
-                if (!found) {
+                // Look for the binding, not its key: the user may have changed or cleared that. Some types are listed twice.
+                const auto wanted = 1 + std::count_if(begin(ConvertKeys), ck, [&type](const auto& k) { return k.first == type; });
+                const auto found = std::count_if(begin(_bindings), end(_bindings), [&type](const KeyBinding& b) { return b.GetType() == type; });
+                if (found < wanted) {
                     bool ctrl = false;
                     bool rctrl = false;
                     bool alt = false;
@@ -1320,15 +1373,10 @@ void KeyBindingMap::Save(const wxFileName &fileName) const noexcept
     pugi::xml_document doc;
     pugi::xml_node root = doc.append_child("keybindings");
 
-    bool corrupt = false;
-    for (const auto& binding : _bindings) {
-        wxKeyCode key = binding.GetKey();
-        if (binding.GetType() == "TIMING_ADD" && (key == WXK_NONE || KeyBinding::EncodeKey(key, binding.RequiresShift()) == "")) {
-            spdlog::debug("TIMING_ADD: " + binding.Description());
-            spdlog::warn("Your keybindings appear corrupt. Resetting key bindings.");
-            corrupt = true;
-            break;
-        }
+    // Any single shortcut may be cleared by the user, but no shortcuts at all means the bindings were lost.
+    const bool corrupt = std::none_of(begin(_bindings), end(_bindings), [](const KeyBinding& b) { return b.GetKey() != WXK_NONE; });
+    if (corrupt) {
+        spdlog::warn("Your keybindings appear corrupt. Resetting key bindings.");
     }
 
     auto bindings = _bindings;

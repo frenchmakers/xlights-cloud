@@ -166,6 +166,7 @@
     <ClCompile Include="..\src-core\media\FFmpegVideoWriter.cpp" />
     <ClCompile Include="..\src-core\media\VideoDecodeSizeRegistry.cpp" />
     <ClCompile Include="..\src-core\media\VideoReader.cpp" />
+    <ClCompile Include="..\src-core\media\VideoShowcase.cpp" />
     <ClCompile Include="..\src-core\media\VideoWriter.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\ViewsModelsPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\import_export\VSAFile.cpp" />
@@ -631,6 +632,7 @@
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\shared\dialogs\CheckboxSelectDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\EmailDialog.cpp" />
+    <ClCompile Include="..\src-ui-wx\shared\controls\DialogParts.cpp" />
     <ClCompile Include="..\src-ui-wx\shared\controls\DragValueCurveBitmapButton.cpp" />
     <ClCompile Include="..\src-ui-wx\shared\utils\ValueCurveRendering.cpp" />
     <ClCompile Include="..\src-ui-wx\shared\controls\ValueCurvesPanel.cpp" />
@@ -977,6 +979,9 @@
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\render\ExportTimeRange.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\AutomationGuide.cpp">
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\render\AutomationHttp.cpp">
@@ -1491,7 +1496,6 @@
       <Filter>Models\DMX</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\utils\SpecialOptions.cpp" />
-    <ClCompile Include="..\src-ui-wx\model\EditSubmodelAliasesDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\effectpanels\MovingHeadPanels\MovingHeadDimmerPanel.cpp">
       <Filter>effectpanels\MovingHeadPanels</Filter>
     </ClCompile>
@@ -2031,6 +2035,13 @@
     <ClInclude Include="..\src-ui-wx\shared\utils\Images_png.h" />
     <ClInclude Include="..\src-ui-wx\shared\utils\Images_png_fr.h" />
     <ClInclude Include="..\src-core\utils\AppCallbacks.h" />
+    <ClInclude Include="..\src-core\utils\AuiPerspectiveScale.h" />
+    <ClInclude Include="..\src-core\utils\WindowPlacement.h" />
+    <ClInclude Include="..\src-core\utils\ModelDefinitionHelpers.h" />
+    <ClInclude Include="..\src-core\utils\ModelEditorHelpers.h" />
+    <ClInclude Include="..\src-core\utils\SequencerDialogHelpers.h" />
+    <ClInclude Include="..\src-core\utils\SequencerMouse.h" />
+    <ClInclude Include="..\src-core\utils\TimingLines.h" />
     <ClInclude Include="..\src-core\utils\JobPool.h" />
     <ClInclude Include="..\src-core\utils\LayoutObjectId.h" />
     <ClInclude Include="..\src-core\utils\LayoutRecords.h" />
@@ -2116,6 +2127,7 @@
     <ClInclude Include="..\src-core\media\VideoPixelConvert.h" />
     <ClInclude Include="..\src-core\media\VideoReader.h" />
     <ClInclude Include="..\src-core\media\VideoReaderImpl.h" />
+    <ClInclude Include="..\src-core\media\VideoShowcase.h" />
     <ClInclude Include="..\src-core\media\VideoWriter.h" />
     <ClInclude Include="..\src-core\media\VideoWriterImpl.h" />
     <ClInclude Include="..\src-ui-wx\layout\ViewsModelsPanel.h" />
@@ -2180,6 +2192,7 @@
     <ClInclude Include="..\src-core\models\ViewObjectManager.h" />
     <ClInclude Include="..\src-ui-wx\layout\ViewObjectPanel.h" />
     <ClInclude Include="..\src-ui-wx\model\NodeSelectGrid.h" />
+    <ClInclude Include="..\src-ui-wx\model\ModelEditorLayout.h" />
     <ClInclude Include="..\src-ui-wx\setup\MultiControllerUploadDialog.h" />
     <ClInclude Include="..\src-ui-wx\shared\utils\wxModelGridCellRenderer.h" />
     <ClInclude Include="..\src-core\render\FSEQFile.h">
@@ -2602,6 +2615,7 @@
       <Filter>Outputs</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\app-shell\EmailDialog.h" />
+    <ClInclude Include="..\src-ui-wx\shared\controls\DialogParts.h" />
     <ClInclude Include="..\src-ui-wx\shared\controls\DragValueCurveBitmapButton.h" />
     <ClInclude Include="..\src-ui-wx\shared\utils\ValueCurveRendering.h" />
     <ClInclude Include="..\src-ui-wx\shared\controls\ValueCurvesPanel.h" />
@@ -2927,6 +2941,9 @@
     <ClInclude Include="..\src-core\render\SequenceIds.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\render\NewEffectPalette.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\render\SequenceMutationGuard.h">
       <Filter>render</Filter>
     </ClInclude>
@@ -2951,7 +2968,13 @@
     <ClInclude Include="..\src-core\render\AutomationCaller.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\render\ExportLightSize.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\render\ExportTimeRange.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\AutomationGuide.h">
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\render\AutomationHttp.h">
@@ -2991,6 +3014,9 @@
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\sequencer\TimeLine.h">
+      <Filter>sequencer</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\sequencer\TimingDialogLayout.h">
       <Filter>sequencer</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\render\UndoManager.h">
@@ -3383,7 +3409,6 @@
     <ClInclude Include="..\src-core\utils\xlImage.h" />
     <ClInclude Include="..\src-core\utils\Base64.h" />
     <ClInclude Include="..\src-core\utils\XsqFileScanner.h" />
-    <ClInclude Include="..\src-ui-wx\model\EditSubmodelAliasesDialog.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxDimmerAbility.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>

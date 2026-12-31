@@ -86,15 +86,17 @@ namespace {
                 },
                 "required": ["seq"]
               })") },
-            { "closeSequence", "Close the currently open sequence.", "closeSequence",
+            { "closeSequence", "Close the currently open sequence. Refused while it has unsaved changes unless force is true, which DISCARDS them: "
+              "ask the user first.", "closeSequence",
               Schema(R"({
                 "type": "object",
                 "properties": {
                     "quiet": { "type": "boolean", "description": "Return success even if no sequence was open." },
-                    "force": { "type": "boolean", "description": "Close even if there are unsaved changes." }
+                    "force": { "type": "boolean", "description": "Close even if there are unsaved changes, discarding them." }
                 }
               })") },
-            { "saveSequence", "Save the currently open sequence.", "saveSequence",
+            { "saveSequence", "Save the currently open sequence. With seq, an existing file of that name is replaced without asking, and a new "
+              "name ends the edit session: request another before the next edit.", "saveSequence",
               Schema(R"({
                 "type": "object",
                 "properties": {
@@ -128,7 +130,7 @@ namespace {
               })") },
             { "batchRender", "Open, render and save the FSEQ of several sequences, one after the other; the reply comes when all are done, which can take "
               "many minutes. It closes the open sequence, so it is refused while that has unsaved changes unless force is true, which "
-              "DISCARDS them. incomplete lists sequences saved with models missing (skippedRows): render those again.", "batchRender",
+              "DISCARDS them. incomplete lists sequences saved with something missing: why (problem), and the models left out (skippedRows).", "batchRender",
               Schema(R"({
                 "type": "object",
                 "properties": {
@@ -148,7 +150,18 @@ namespace {
                     "height": { "type": "integer", "description": "Video height in pixels." },
                     "start": { "type": "integer", "description": "Start of the part to export, in ms (default 0)." },
                     "end": { "type": "integer", "description": "End of the part to export, in ms (default the end of the sequence)." },
-                    "wholeLayout": { "type": "boolean", "description": "Ignore the House Preview's current zoom and pan, which stay as they are: in 2D show the whole preview area, in 3D fit all the models from the camera angle that Reset gives, light beams included and props on a moving DMX part at their rest position; 3D objects such as a house mesh are not fitted, and parts moved by a servo and water or flame jets can reach out of the picture (default false)." }
+                    "wholeLayout": { "type": "boolean", "description": "Ignore the House Preview's current zoom and pan, which stay as they are: in 2D show the whole preview area, in 3D fit all the models from the camera angle that Reset gives, light beams included and props on a moving DMX part at their rest position; 3D objects such as a house mesh are not fitted, and parts moved by a servo and water or flame jets can reach out of the picture (default false)." },
+                    "range": { "type": "string", "enum": ["limited", "full"], "description": "YUV colour range: limited (TV range, plays the same in nearly every player; the default, as in the export dialog) or full." },
+                    "look": { "type": "string", "enum": ["none", "subtle", "showcase", "vivid"], "description": "Showcase look: a glow around the lights and a colour grade, as a camera sees them (default none). The settings below each replace one of its values, or add to none. To judge a look, export a second or two with start and end first." },
+                    "glowStrength": { "type": "number", "minimum": 0, "maximum": 3, "description": "0 is no glow; showcase is 0.9." },
+                    "glowSize": { "type": "number", "minimum": 0.2, "maximum": 6, "description": "Radius of the glow in % of the video's height; showcase is 1.8." },
+                    "glowThreshold": { "type": "number", "minimum": 0, "maximum": 0.9, "description": "How bright a light must be to glow; showcase is 0.2." },
+                    "exposure": { "type": "number", "minimum": -1.5, "maximum": 1.5, "description": "In stops; 0 leaves the brightness alone." },
+                    "saturation": { "type": "number", "minimum": 0, "maximum": 2, "description": "1 leaves the colours alone." },
+                    "vibrance": { "type": "number", "minimum": 0, "maximum": 1, "description": "Extra saturation for the paler colours." },
+                    "softHighlights": { "type": "boolean", "description": "Roll overexposed colours off instead of clipping them." },
+                    "lightSize": { "type": "number", "minimum": 0.5, "maximum": 4, "description": "Size of the lights of models with the Square or Smooth pixel style, times their normal size (default 1)." },
+                    "backgroundBrightness": { "type": "number", "minimum": 0, "maximum": 100, "description": "Brightness of the background image in %; only with the House Preview in 2D with an image (default the layout's own)." }
                 }
               })") },
             { "renderAll", "Render the whole open sequence and wait until it is done. incomplete: true in the reply means models were left out "
@@ -159,7 +172,8 @@ namespace {
                     "highdef": { "type": "boolean", "description": "Render at high definition." }
                 }
               })") },
-            { "getModels", "Get the list of models and/or model groups defined in the layout.", "getModels",
+            { "getModels", "Get the names of the models and/or model groups in the layout. For sizes, positions, a group's members, submodels and buffer "
+              "styles use getModelInfo; for a picture of them exportLayoutImage.", "getModels",
               Schema(R"({
                 "type": "object",
                 "properties": {
@@ -222,7 +236,7 @@ namespace {
               Schema(R"({"type":"object","properties":{}})") },
             { "resetModelPreview", "Reset the Model Preview's zoom and pan (and its camera angle in 3D), like Reset in its right-click menu.", "resetModelPreview",
               Schema(R"({"type":"object","properties":{}})") },
-            { "lightsOn", "Turn output to lights on.", "lightsOn",
+            { "lightsOn", "Turn output to lights on: the real lights of the display show what xLights plays. Only when the user asks.", "lightsOn",
               Schema(R"({"type":"object","properties":{}})") },
             { "lightsOff", "Turn output to lights off.", "lightsOff",
               Schema(R"({"type":"object","properties":{}})") },
