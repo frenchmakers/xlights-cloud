@@ -4259,12 +4259,24 @@ msgstr ""
 msgid "Apply"
 msgstr ""
 
-#: src-ui-wx/app-shell/SplashDialog.cpp:171 src-ui-wx/preferences/ViewSettingsPanel.cpp:96
+#: src-ui-wx/app-shell/SplashDialog.cpp:183 src-ui-wx/preferences/ViewSettingsPanel.cpp:96
 msgid "xLights"
 msgstr ""
 
-#: src-ui-wx/app-shell/SplashDialog.cpp:184
+#: src-ui-wx/app-shell/SplashDialog.cpp:198
 msgid "Starting xLights..."
+msgstr ""
+
+#: src-ui-wx/app-shell/SplashDialog.cpp:338
+msgid "French edition"
+msgstr ""
+
+#: src-ui-wx/app-shell/SplashDialog.cpp:340
+msgid "based on xLights"
+msgstr ""
+
+#: src-ui-wx/app-shell/SplashDialog.cpp:354
+msgid "Official project: www.xlights.org"
 msgstr ""
 
 #: src-ui-wx/app-shell/TabConvert.cpp:780

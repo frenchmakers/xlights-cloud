@@ -15,6 +15,7 @@
 //*)
 
 #include <wx/bmpbndl.h>
+#include <wx/image.h>
 
 class wxGraphicsContext;
 

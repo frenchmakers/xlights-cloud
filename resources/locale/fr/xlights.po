@@ -4292,13 +4292,25 @@ msgstr "La fusion est impossible ; l'enregistrement demandera quoi faire."
 msgid "Apply"
 msgstr "Appliquer"
 
-#: src-ui-wx/app-shell/SplashDialog.cpp:171 src-ui-wx/preferences/ViewSettingsPanel.cpp:96
+#: src-ui-wx/app-shell/SplashDialog.cpp:183 src-ui-wx/preferences/ViewSettingsPanel.cpp:96
 msgid "xLights"
 msgstr ""
 
-#: src-ui-wx/app-shell/SplashDialog.cpp:184
+#: src-ui-wx/app-shell/SplashDialog.cpp:198
 msgid "Starting xLights..."
 msgstr "Démarrage de xLights..."
+
+#: src-ui-wx/app-shell/SplashDialog.cpp:338
+msgid "French edition"
+msgstr "Édition française"
+
+#: src-ui-wx/app-shell/SplashDialog.cpp:340
+msgid "based on xLights"
+msgstr "basée sur xLights"
+
+#: src-ui-wx/app-shell/SplashDialog.cpp:354
+msgid "Official project: www.xlights.org"
+msgstr "Projet officiel : www.xlights.org"
 
 #: src-ui-wx/app-shell/TabConvert.cpp:780
 msgid "Export Model Video"
@@ -5122,7 +5134,12 @@ msgid ""
 "If you allow it, it can do anything a script can: change and save sequences and the layout, render, upload to controllers, turn on output to lights, and run scripts.\n"
 "\n"
 "Only allow this if you started it. It lasts until you end it with Tools > End Automation Edit Sessions or it is unused for 30 minutes."
-msgstr "%s veut contrôler xLights par son interface d'automatisation.\n\nSi vous l'autorisez, il peut faire tout ce que fait un script : modifier et enregistrer les séquences et la disposition, lancer le rendu, envoyer aux contrôleurs, activer la sortie vers les lumières et exécuter des scripts.\n\nN'autorisez cela que si vous en êtes à l'origine. L'autorisation dure jusqu'à ce que vous y mettiez fin avec Outils > Terminer les sessions d'édition automatisée, ou après 30 minutes sans utilisation."
+msgstr ""
+"%s veut contrôler xLights par son interface d'automatisation.\n"
+"\n"
+"Si vous l'autorisez, il peut faire tout ce que fait un script : modifier et enregistrer les séquences et la disposition, lancer le rendu, envoyer aux contrôleurs, activer la sortie vers les lumières et exécuter des scripts.\n"
+"\n"
+"N'autorisez cela que si vous en êtes à l'origine. L'autorisation dure jusqu'à ce que vous y mettiez fin avec Outils > Terminer les sessions d'édition automatisée, ou après 30 minutes sans utilisation."
 
 #: src-ui-wx/automation/AutomationConsent.cpp:139
 #, c-format

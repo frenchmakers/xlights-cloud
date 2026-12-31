@@ -28,6 +28,7 @@
 
 #include "xLightsVersion.h"
 #include "UtilFunctions.h"
+#include "cloudsplash.h"
 #include "shared/utils/wxUtilities.h"
 #include <log.h>
 
@@ -49,17 +50,21 @@ namespace
 {
 // All sizes are DIPs.
 constexpr int CARD_WIDTH = 640;
-constexpr int CARD_HEIGHT = 340;
+constexpr int CARD_HEIGHT = 382;
 constexpr int LOGO_X = 56;
-constexpr int LOGO_Y = 40;
-constexpr int TEXT_MARGIN = 62;
-constexpr int STATUS_CENTER_Y = 257;
-constexpr int FOOTER_Y = 292;
+constexpr int LOGO_Y = 32;
+constexpr int TEXT_MARGIN = 36;
+constexpr int EDITION_CENTER_Y = 250;
+constexpr int STATUS_CENTER_Y = 312;
+constexpr int FOOTER_Y = 290;
+constexpr int FOOTER_TEXT_CENTER_Y = 352;
 constexpr int LINK_GAP = 24;
 
 // Where the logo's row of bulbs sits, relative to the logo.
 constexpr double BULB_FIRST_X = 10.1;
 constexpr double BULB_SPACING = 20.68;
+constexpr int BULB_SHIFTED_SLOT = 11; // the letters after the "I" are further right
+constexpr double BULB_SHIFT = 8.1;
 constexpr double BULB_Y = 154.9;
 constexpr double BULB_RADIUS = 4.6;
 constexpr double BULB_GLOW_RADIUS = 15.0;
@@ -169,7 +174,7 @@ SplashDialog::SplashDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,con
 
 	//(*Initialize(SplashDialog)
 	Create(parent, id, _("xLights"), wxDefaultPosition, wxDefaultSize, wxSIMPLE_BORDER|wxSTATIC_BORDER|wxNO_BORDER|wxFULL_REPAINT_ON_RESIZE, _T("id"));
-	SetClientSize(wxSize(640,340));
+	SetClientSize(wxSize(640,382));
 	Move(wxDefaultPosition);
 	Center();
 
@@ -178,8 +183,8 @@ SplashDialog::SplashDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,con
 
     SetIcons(wxArtProvider::GetIconBundle("xlART_xLights_Icons", wxART_FRAME_ICON));
 
-    _dark = IsDarkMode();
-    _logo = wxArtProvider::GetBitmapBundle(_dark ? "xlART_xLights_SplashLogo" : "xlART_xLights_SplashLogoLight", wxART_OTHER);
+    // The artwork is made for a dark card, also when the system uses a light theme.
+    _logo = wxBitmapBundle::FromSVG(cloud_splashlogo_svg, wxSize(528, 189));
     spdlog::debug("Splash logo loaded. IsOk {}", _logo.IsOk() ? "TRUE" : "FALSE");
     _status = _("Starting xLights...");
 
@@ -262,6 +267,15 @@ void SplashDialog::OnPaint(wxPaintEvent& event)
     gc->SetBrush(gc->CreateLinearGradientBrush(0, 0, 0, size.y, palette.backgroundTop, palette.backgroundBottom));
     gc->DrawRectangle(0, 0, size.x, size.y);
 
+    auto glow = [&](double x, double y, double radius, const wxColour& colour) {
+        gc->SetBrush(gc->CreateRadialGradientBrush(x * dip, y * dip, x * dip, y * dip, radius * dip, colour,
+                                                   wxColour(colour.Red(), colour.Green(), colour.Blue(), 0)));
+        gc->DrawEllipse((x - radius) * dip, (y - radius) * dip, 2 * radius * dip, 2 * radius * dip);
+    };
+    glow(320, 130, 300, wxColour(90, 120, 220, 66));
+    gc->SetBrush(wxBrush(wxColour(20, 26, 52)));
+    gc->DrawRectangle(0, FromDIP(FOOTER_Y), size.x, size.y - FromDIP(FOOTER_Y));
+
     // Filled edges rather than a pen, so they stay crisp at fractional scaling.
     const double edge = std::max(1.0, std::floor(dip));
     gc->SetBrush(wxBrush(palette.border));
@@ -279,32 +293,50 @@ void SplashDialog::OnPaint(wxPaintEvent& event)
     DrawBulbs(*gc, dip, palette.backgroundTop, palette.unlitFade);
 
     // A point is 4/3 DIP, except on macOS where it is one.
-    const double pointScale = 96.0 / wxDisplay::GetStdPPIValue();
-    wxFont font = GetFont();
-    font.SetFractionalPointSize(10 * pointScale);
-    dc.SetFont(font);
+    const double pointScale = 0.75 * 96.0 / wxDisplay::GetStdPPIValue();
     const int margin = FromDIP(TEXT_MARGIN);
-    const wxString status = wxControl::Ellipsize(_status, dc, wxELLIPSIZE_MIDDLE, size.x - 2 * margin);
-
     double w, h;
-    gc->SetFont(font, palette.text);
-    gc->GetTextExtent(status, &w, &h);
-    gc->DrawText(status, margin, std::round(FromDIP(STATUS_CENTER_Y) - h / 2));
+    auto useFont = [&](double pixels, bool bold, const wxColour& colour) {
+        wxFont font = GetFont();
+        font.SetFractionalPointSize(pixels * pointScale);
+        font.SetWeight(bold ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL);
+        dc.SetFont(font);
+        gc->SetFont(font, colour);
+    };
+    auto drawText = [&](const wxString& text, double x, int centerY) {
+        gc->GetTextExtent(text, &w, &h);
+        gc->DrawText(text, x, std::round(FromDIP(centerY) - h / 2));
+    };
 
-    font.SetFractionalPointSize(9 * pointScale);
-    gc->SetFont(font, palette.text);
+    useFont(13, true, *wxWHITE);
+    const wxString badge = "CLOUD";
+    gc->GetTextExtent(badge, &w, &h);
+    const double badgeWidth = std::ceil(w) + FromDIP(24);
+    const double badgeHeight = FromDIP(24);
+    gc->SetBrush(wxBrush(wxColour(230, 21, 135)));
+    gc->DrawRoundedRectangle(margin, FromDIP(EDITION_CENTER_Y) - badgeHeight / 2, badgeWidth, badgeHeight, badgeHeight / 2);
+    drawText(badge, margin + FromDIP(12), EDITION_CENTER_Y);
+
+    useFont(17, true, palette.text);
+    const double editionX = margin + badgeWidth + FromDIP(11);
+    drawText(_("French edition"), editionX, EDITION_CENTER_Y);
+    const double basedOnX = editionX + std::ceil(w) + FromDIP(11);
+    useFont(13.5, false, palette.link);
+    drawText(_("based on xLights"), basedOnX, EDITION_CENTER_Y);
+
+    useFont(13.5, false, palette.text);
+    drawText(wxControl::Ellipsize(_status, dc, wxELLIPSIZE_MIDDLE, size.x - 2 * margin), margin, STATUS_CENTER_Y);
+
+    useFont(12.5, false, palette.text);
     const wxString version = GetDisplayVersionString();
     gc->GetTextExtent(version, &w, &h);
-    const double footerTextY = std::round((FromDIP(FOOTER_Y) + size.y - h) / 2);
-    gc->DrawText(version, size.x - margin - w, footerTextY);
+    drawText(version, size.x - margin - w, FOOTER_TEXT_CENTER_Y);
 
-    gc->SetFont(font, palette.link);
-    double x = margin;
-    for (const char* link : { "www.xlights.org", "videos.xlights.org", "www.xlights.org/facebook" }) {
-        gc->DrawText(link, x, footerTextY);
-        gc->GetTextExtent(link, &w, &h);
-        x += std::ceil(w) + FromDIP(LINK_GAP);
-    }
+    useFont(12.5, false, palette.link);
+    const wxString site = "www.xlights.fr";
+    drawText(site, margin, FOOTER_TEXT_CENTER_Y);
+    const double siteWidth = std::ceil(w);
+    drawText(_("Official project: www.xlights.org"), margin + siteWidth + FromDIP(LINK_GAP), FOOTER_TEXT_CENTER_Y);
 }
 
 void SplashDialog::DrawBulbs(wxGraphicsContext& gc, double dip, const wxColour& background, double unlitFade) const
@@ -317,7 +349,7 @@ void SplashDialog::DrawBulbs(wxGraphicsContext& gc, double dip, const wxColour& 
     const double y = (LOGO_Y + BULB_Y) * dip;
     for (int i = 0; i < (int)BULBS.size(); ++i) {
         const Bulb& bulb = BULBS[i];
-        const double x = (LOGO_X + BULB_FIRST_X + bulb.slot * BULB_SPACING) * dip;
+        const double x = (LOGO_X + BULB_FIRST_X + bulb.slot * BULB_SPACING + (bulb.slot >= BULB_SHIFTED_SLOT ? BULB_SHIFT : 0)) * dip;
         if (i >= lit) {
             gc.SetBrush(wxBrush(Blend(bulb, background, unlitFade)));
             circle(x, y, BULB_RADIUS * dip);
@@ -329,6 +361,6 @@ void SplashDialog::DrawBulbs(wxGraphicsContext& gc, double dip, const wxColour& 
         gc.SetBrush(wxBrush(Blend(bulb, *wxWHITE, 0.25)));
         circle(x, y, BULB_RADIUS * dip);
         gc.SetBrush(wxBrush(wxColour(255, 255, 255, 215)));
-        circle(x - 1.2 * dip, y - 1.2 * dip, 1.6 * dip);
+        circle(x - 0.9 * dip, y - 0.9 * dip, 1.2 * dip);
     }
 }
