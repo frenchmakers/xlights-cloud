@@ -45,6 +45,18 @@ Les détails techniques de la traduction (fichiers du catalogue, outils, règles
 dans [`resources/locale/README.md`](../resources/locale/README.md), et les choix de vocabulaire
 dans le [glossaire français](../resources/locale/fr/GLOSSARY.md).
 
+## Dictionnaires de paroles
+
+xLights découpe les paroles en mots et en phonèmes pour animer les visages qui chantent. xLights
+Cloud est livré avec un dictionnaire français en plus du dictionnaire anglais d'origine : dans le
+séquenceur, un clic droit sur une piste de paroles puis **Découper les mots** permet alors de choisir
+la langue.
+
+Les dictionnaires des autres langues viennent du dépôt
+[xlights-lyric-dictionaries](https://github.com/frenchmakers/xlights-lyric-dictionaries), où l'on
+peut signaler un mot absent ou mal découpé. Leur licence est livrée avec eux, dans le dossier
+`dictionaries`.
+
 ## Download
 
 Get it from the [Releases](../../releases) page. There is one xLights Cloud release for each
@@ -106,6 +118,34 @@ computer instead of being sent to the official crash server.
 The `xlights-cloud` branch is the official master plus the cloud backup changes. A daily workflow
 ([`xlights-cloud.yml`](workflows/xlights-cloud.yml)) checks that the official master still merges
 (and opens an issue if not), and builds a new release when the xLights team publishes a version.
+
+### Building a release again
+
+A release can be built again by hand, for example after a fix in this branch. The new files replace
+the ones of the existing release, under the same names:
+
+```bash
+gh workflow run xlights-cloud.yml -R frenchmakers/xlights-cloud --ref xlights-cloud -f version=2026.25 -f rebuild=true
+```
+
+- It takes about an hour. Do not push to `xlights-cloud` meanwhile.
+- The sizes and SHA-256 sums change, so update any page that shows them.
+- The release notes are written again: anything added to them by hand has to be added once more.
+- Check the published files afterwards: SHA-256, signature of the Windows installer, start on an
+  empty show.
+
+### Startup splash
+
+xLights Cloud has its own startup splash, so that it is not mistaken for the official xLights. It
+stays dark in the light theme too, and names the edition, this project's site and the official
+project.
+
+- `include/cloudsplash.h` holds the logo, as SVG text that can be edited directly.
+- `src-ui-wx/app-shell/SplashDialog.cpp` draws the rest: background, row of bulbs (the loading
+  progress), texts and version. The sizes and positions are the constants at the top of the file.
+
+The logo leaves out the row of bulbs, because the program draws it. If the width of the logo's
+letters changes, adjust `BULB_SHIFTED_SLOT` and `BULB_SHIFT` so the bulbs stay under them.
 
 xLights is free software under the GPL; see [License.txt](../License.txt). xLights Cloud keeps the
 same license, and its source is this repository.
