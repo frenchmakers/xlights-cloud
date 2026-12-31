@@ -46,6 +46,12 @@ def main():
     # flag that would delete the settings shared with the official xLights.
     text = replace_once(text, r"^\[Registry\]\n(?:(?!^\[).*\n?)*", "", "[Registry] section")
 
+    # A release built again keeps its version number, and Setup skips a program
+    # that has the same version as the installed one.
+    program = r'^Source: "../../xlights/x64/Release/xLights\.exe"; DestDir: "\{app\}"$'
+    text = replace_once(text, program,
+                        'Source: "../../xlights/x64/Release/xLights.exe"; DestDir: "{app}"; Flags: ignoreversion', "program file")
+
     # English and French setup: Inno picks the Windows language and only asks
     # when it has no match. The three hard-coded English texts become messages.
     text = replace_once(text, r"^\[Setup\]$", "[Setup]\nShowLanguageDialog=auto", "[Setup] header")
