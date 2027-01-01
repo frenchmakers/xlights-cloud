@@ -130,6 +130,8 @@ gh workflow run xlights-cloud.yml -R frenchmakers/xlights-cloud --ref xlights-cl
 
 - It takes about an hour. Do not push to `xlights-cloud` meanwhile.
 - The sizes and SHA-256 sums change, so update any page that shows them.
+- The release tag moves to the commit that was built. A clone that already has the tag updates it
+  with `git fetch --tags --force`.
 - The release notes are written again: anything added to them by hand has to be added once more.
 - Check the published files afterwards: SHA-256, signature of the Windows installer, start on an
   empty show.

@@ -442,6 +442,8 @@ jobs:
           if gh release view "$tag" > /dev/null 2>&1; then
             gh release upload "$tag" "$installer" --clobber
             gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md"
+            # Keep the tag, and so the source archives, on the sources of these files.
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true --jq .object.sha
           else
             gh release create "$tag" "$installer" --target "$GITHUB_SHA" \
               --title "xLights Cloud $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest
